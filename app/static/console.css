@@ -58,3 +58,10 @@
   .console-controls { grid-template-columns: 1fr; }
   .console-controls .primary { width: 100%; }
 }
+
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 12px; margin: 0; }
+.metrics div { padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.metrics dt { color: var(--muted); font-size: 12px; }
+.metrics dd { margin: 4px 0 0; font-size: 22px; }
+.event-card a { display: inline-block; margin: 8px 12px 0 0; color: var(--lime); font-size: 13px; }
+.event-card pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }

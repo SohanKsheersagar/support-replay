@@ -43,12 +43,28 @@
           <div id="order-detail" class="order-card"></div>
           <button id="tracking" class="secondary">Check order status</button>
           <button id="missing" class="secondary">Report missing delivery</button>
+          <details>
+            <summary>Demo faults</summary>
+            <label for="fault">Apply to next turn</label>
+            <select id="fault">
+              <option value="">No fault</option>
+              <option value="carrier_timeout">Carrier lookup timeout</option>
+              <option value="ticket_write">Ticket write fails</option>
+              <option value="ticket_response_lost">Ticket response lost</option>
+              <option value="reasoning_unavailable">Reasoning unavailable</option>
+            </select>
+          </details>
         </aside>
         <section class="conversation" aria-label="Support conversation">
           <div class="conversation-title"><b>Support conversation</b></div>
           <div id="messages" class="messages" role="log">
             <div class="empty">Choose an action to begin.</div>
           </div>
+          <form id="chat">
+            <label for="chat-text">Chat with support</label>
+            <input id="chat-text" maxlength="1000" placeholder="For example, my appliance never arrived" required>
+            <button id="chat-send" class="primary">Send message</button>
+          </form>
         </section>
       </div>
     </section>

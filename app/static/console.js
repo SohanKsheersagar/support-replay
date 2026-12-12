@@ -1,37 +1,97 @@
 const sessionInput = document.getElementById("session-id");
 const timeline = document.getElementById("timeline");
+const outcomes = document.getElementById("outcomes");
 sessionInput.value = localStorage.getItem("supportReplaySession") || "";
 
-document.getElementById("load-history").addEventListener("click", async () => {
-  const sessionId = sessionInput.value.trim();
-  if (!sessionId) return;
-  let events;
-  try {
-    const response = await fetch(`/api/history?session_id=${encodeURIComponent(sessionId)}`);
-    events = await response.json();
-    if (!response.ok) throw new Error(events.detail);
-  } catch (error) {
-    timeline.textContent = error.message || "Unable to load this session.";
-    return;
-  }
+function element(tag, text, className = "") {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  node.className = className;
+  return node;
+}
+
+async function request(path, body) {
+  const response = await fetch(path, body ? {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
+  } : undefined);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || "Could not load this session.");
+  return data;
+}
+
+function showEvidence(events) {
   timeline.replaceChildren();
-  if (!events.length) { timeline.innerHTML = '<div class="empty">No support events yet. Run a status check or report a missing delivery.</div>'; return; }
-  events.forEach((event) => {
-    const card = document.createElement("article");
-    card.className = "event-card";
-    const title = document.createElement("strong");
-    title.textContent = event.event_type.replaceAll("_", " ");
-    const meta = document.createElement("small");
-    meta.textContent = `Order ${event.order_id} · ${event.source} · ${new Date(`${event.created_at.replace(" ", "T")}Z`).toLocaleString()}`;
-    const detail = document.createElement("p");
-    detail.textContent = event.detail;
-    card.append(title, meta, detail);
-    if (event.ticket_id) {
-      const ticket = document.createElement("span");
-      ticket.className = "ticket-tag";
-      ticket.textContent = `Ticket ${event.ticket_id} · ${event.ticket_status || "persisted"}`;
-      card.append(ticket);
+  if (!events.length) timeline.append(element("p", "No support activity yet.", "empty"));
+  for (const event of events) {
+    const card = element("article", "", "event-card");
+    card.id = `event-${event.id}`;
+    const detail = event.detail;
+    card.append(
+      element("strong", event.kind.replaceAll("_", " ")),
+      element("small", `${event.channel} · ${event.actor} · ${event.skill_version} · ${new Date(event.timestamp).toLocaleString()}`),
+      element("p", detail.answer || detail.text || (detail.previous_channel ? `Follow-up from ${detail.previous_channel}` : "")),
+    );
+    if (detail.ticket || detail.reference) card.append(element("span", detail.ticket?.id || detail.reference, "ticket-tag"));
+    if (detail.tools?.length) {
+      const trace = document.createElement("details");
+      trace.append(element("summary", "Tool evidence"));
+      for (const tool of detail.tools) {
+        trace.append(element("pre", JSON.stringify(tool, null, 2)));
+      }
+      card.append(trace);
     }
     timeline.append(card);
-  });
-});
+  }
+}
+
+function showOutcomes(data, sessionId) {
+  outcomes.replaceChildren();
+  const metrics = element("dl", "", "metrics");
+  for (const [name, count] of Object.entries(data.metrics)) {
+    const stat = document.createElement("div");
+    stat.append(element("dt", name.replaceAll("_", " ")), element("dd", count));
+    metrics.append(stat);
+  }
+  outcomes.append(metrics);
+  for (const [caseId, result] of Object.entries(data.outcomes)) {
+    const card = element("article", "", "event-card");
+    card.append(element("strong", result.outcome.replaceAll("_", " ")));
+    if (result.actor) card.append(element("small", result.actor));
+    if (result.evidence_id) {
+      const link = element("a", "View evidence");
+      link.href = `#event-${result.evidence_id}`;
+      card.append(link);
+    }
+    if (result.replacement_available) {
+      const button = element("button", "Confirm replacement dispatch", "quiet");
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          await request("/api/replacement", {session_id: sessionId, case_id: caseId});
+          await load();
+        } catch (error) {
+          card.append(element("p", error.message));
+          button.disabled = false;
+        }
+      };
+      card.append(button);
+    }
+    outcomes.append(card);
+  }
+}
+
+async function load() {
+  const sessionId = sessionInput.value.trim();
+  if (!sessionId) return;
+  try {
+    const data = await request(`/api/review?session_id=${encodeURIComponent(sessionId)}`);
+    showOutcomes(data, sessionId);
+    showEvidence(data.events);
+  } catch (error) {
+    outcomes.replaceChildren();
+    timeline.textContent = error.message;
+  }
+}
+
+document.getElementById("load-history").addEventListener("click", load);
+load();

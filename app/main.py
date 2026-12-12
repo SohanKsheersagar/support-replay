@@ -4,11 +4,13 @@ from fastapi import Cookie, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from app import store, support
+from app import reviewer, store, support
+from app.access import require_session
 
 app = FastAPI(title="Support Replay", description="Synthetic support outcome verification demo")
 ROOT = Path(__file__).resolve().parent
 store.initialize()
+app.include_router(reviewer.router)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 
@@ -22,13 +24,6 @@ class SessionReference(BaseModel):
 
 class ActionRequest(SessionReference):
     order_id: str
-
-
-def require_session(session_id, workspace_id):
-    customer_id = store.session_customer(session_id)
-    if not customer_id or store.session_workspace(session_id) != workspace_id:
-        raise HTTPException(404, "Demo session not found. Select a customer to start again.")
-    return customer_id
 
 
 @app.get("/")

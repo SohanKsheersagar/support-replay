@@ -2,7 +2,7 @@
 
 **Verify what happened across support channels, then use those outcomes to decide whether to ship an agent change.** Support Replay is an independently branded portfolio prototype built around fictional customer conversations and synthetic order data.
 
-The current build is the deterministic guided-support foundation. It demonstrates customer-scoped order tracking and human handoff for a reported missing parcel. Browser voice, free-form chat, cross-channel case continuity, AI analysis, candidate replay and approval are planned build stages and are not implemented yet.
+The demo includes guided support, typed chat, and a reviewer timeline with carrier and ticket evidence. A simulated back-office dispatch can verify human resolution. See [TICKETS.md](TICKETS.md) for the voice and replay work.
 
 ## Run locally
 
@@ -37,7 +37,10 @@ The initial replay fixtures cover a confirmed tracking window, an unknown ETA, a
 | Delivered but reported missing | Select Meera's order 30641 → Report missing delivery | Persists human handoff and reference |
 | Repeat delivery report | Click report again | Reuses open ticket and records repeat contact |
 | Cross-account order access | API with another customer's order ID | Rejected by scoped query |
-| Live voice, chat follow-up, carrier/ticket faults, replay approval | Later stages | Pending |
+| Chat follow-up | Open a second Meera session and ask about the same missing parcel | Reuses the ticket and records repeat contact |
+| Human resolution | Console → Confirm replacement dispatch | Records evidence and closes the handoff |
+| Carrier and ticket failures | Storefront → Demo faults | Shows last verified facts, a failed write, or a recovered ticket |
+| Live voice and replay approval | See the ticket file | Pending |
 
 Fixtures live in `fixtures/seed.json`. The deterministic support rules are in `app/support.py`, and SQLite ownership, ticket, and event operations are in `app/store.py`. The conversational model will load the playbook in a later stage.
 

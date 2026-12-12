@@ -41,7 +41,7 @@ function renderOrder() {
 
 function setBusy(value) {
   busy = value;
-  for (const id of ["start", "switch", "reset", "tracking", "missing", "customer", "order"]) {
+  for (const id of ["start", "switch", "reset", "tracking", "missing", "customer", "order", "chat-text", "chat-send"]) {
     $(id).disabled = value;
   }
 }
@@ -64,16 +64,26 @@ async function startSession() {
   finally { setBusy(false); }
 }
 
-async function perform(action, prompt) {
+async function perform(action, text) {
   if (!session || busy) return;
   setBusy(true);
-  addMessage("customer", prompt);
+  addMessage("customer", text);
   try {
-    const result = await api(`/api/${action}`, {method: "POST", body: JSON.stringify({session_id: session.session_id, order_id: selectedOrder()})});
-    addMessage("agent", result.answer, action === "tracking" ? "VERIFIED CARRIER LOOKUP" : "HUMAN HANDOFF");
-    if (result.ticket) addMessage("agent", `${result.created ? "Ticket created" : "Existing open ticket reused"}: ${result.ticket.id}`, "TOOL RESULT");
-  } catch (error) { addMessage("agent", error.message, "ACTION FAILED"); }
-  finally { setBusy(false); }
+    const fault = $("fault").value || null;
+    $("fault").value = "";
+    const result = await api("/api/turn", {
+      method: "POST",
+      body: JSON.stringify({
+        session_id: session.session_id, order_id: selectedOrder(), text,
+        channel: action ? "guided" : "chat", action, fault,
+      }),
+    });
+    addMessage("agent", result.answer, result.ticket ? "HUMAN HANDOFF" : "");
+  } catch (error) {
+    addMessage("agent", error.message, "ACTION FAILED");
+  } finally {
+    setBusy(false);
+  }
 }
 
 async function init() {
@@ -92,6 +102,13 @@ async function init() {
   });
   $("order").addEventListener("change", renderOrder);
   $("tracking").addEventListener("click", () => perform("tracking", `Can you check order ${selectedOrder()}?`));
-  $("missing").addEventListener("click", () => perform("missing-delivery", `I never received order ${selectedOrder()}.`));
+  $("missing").addEventListener("click", () => perform("missing_delivery", `I never received order ${selectedOrder()}.`));
+  $("chat").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = $("chat-text").value.trim();
+    if (!text) return;
+    $("chat-text").value = "";
+    perform(null, text);
+  });
 }
 init().catch((error) => alert(error.message));

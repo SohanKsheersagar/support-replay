@@ -22,9 +22,11 @@ def connect():
 
 
 def initialize(reset=False):
+    from app import cases
+
     with connect() as db:
         if reset:
-            db.executescript("DROP TABLE IF EXISTS events; DROP TABLE IF EXISTS tickets; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS orders; DROP TABLE IF EXISTS customers;")
+            db.executescript("DROP TABLE IF EXISTS case_events; DROP TABLE IF EXISTS cases; DROP TABLE IF EXISTS events; DROP TABLE IF EXISTS tickets; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS orders; DROP TABLE IF EXISTS customers;")
         db.executescript("""
             CREATE TABLE IF NOT EXISTS customers(id TEXT PRIMARY KEY, name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, customer_id TEXT NOT NULL REFERENCES customers(id), item TEXT NOT NULL, status TEXT NOT NULL, last_event TEXT NOT NULL, updated_at TEXT NOT NULL, eta TEXT);
@@ -32,6 +34,7 @@ def initialize(reset=False):
             CREATE TABLE IF NOT EXISTS tickets(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, customer_id TEXT NOT NULL REFERENCES customers(id), order_id TEXT NOT NULL REFERENCES orders(id), issue_type TEXT NOT NULL, summary TEXT NOT NULL, idempotency_key TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL, UNIQUE(workspace_id, customer_id, order_id, issue_type, idempotency_key));
             CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), customer_id TEXT NOT NULL REFERENCES customers(id), order_id TEXT, ticket_id TEXT, event_type TEXT NOT NULL, source TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL);
         """)
+        db.executescript(cases.SCHEMA)
         if db.execute("SELECT COUNT(*) FROM customers").fetchone()[0] == 0:
             seed = json.loads(FIXTURES.read_text())
             db.executemany("INSERT INTO customers VALUES (?, ?)", [(c["id"], c["name"]) for c in seed["customers"]])
@@ -127,5 +130,16 @@ def reset_workspace(session_id):
     if not workspace_id:
         raise ValueError("Demo session not found")
     with connect() as db:
+        db.execute("DELETE FROM case_events WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id=?)", (workspace_id,))
+        db.execute("DELETE FROM cases WHERE workspace_id=?", (workspace_id,))
         db.execute("DELETE FROM events WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id=?)", (workspace_id,))
         db.execute("DELETE FROM tickets WHERE workspace_id=?", (workspace_id,))
+
+
+def committed_ticket(session, order_id, issue, key):
+    with connect() as db:
+        return db.execute(
+            """SELECT id FROM tickets WHERE workspace_id = ? AND customer_id = ? AND order_id = ?
+               AND issue_type = ? AND (idempotency_key = ? OR status = 'open')""",
+            (session["workspace_id"], session["customer_id"], order_id, issue, key),
+        ).fetchone()

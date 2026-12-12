@@ -1,0 +1,67 @@
+"""Shared guided, chat, voice and replay turn handler."""
+
+from app import cases, intent, store, support
+
+FAULTS = ("carrier_timeout", "ticket_write", "ticket_response_lost", "reasoning_unavailable")
+ACTIONS = ("tracking", "missing_delivery", "refund")
+
+
+def run(session_id, text, channel, *, action=None, order_id=None, fault=None, timestamp=None, actor="guided"):
+    session = cases.identity(session_id)
+    timestamp = timestamp or cases.now()
+    if not action and fault != "reasoning_unavailable":
+        action, order_id = intent.route(text, store.orders_for(session_id), order_id, cases.last_issue(session))
+    order = store.order_for(session_id, order_id) if order_id else None
+    case_id = cases.contact(session, action, order_id if order else None, channel, text, timestamp)
+    result = {"outcome": "unresolved", "tools": []}
+    if fault == "reasoning_unavailable":
+        result.update(answer="I couldn’t interpret that request. Choose an order and use the guided actions.",
+                      failure="reasoning_unavailable")
+    elif not order_id:
+        result.update(answer="Which order do you mean? Tell me the item or the order number.")
+    elif not order:
+        result.update(answer="I can’t find that order in the selected demo account.", failure="order_unavailable")
+    elif not action:
+        result.update(answer="Would you like tracking, help with a missing parcel, or refund review?")
+    elif action == "tracking" and fault == "carrier_timeout":
+        result.update(answer=f"I can’t confirm the current status or ETA for your {order['item']}. "
+                             f"The last verified scan was {order['last_event']} at {order['updated_at']}. "
+                             "You can retry the status check or report a missing delivery.",
+                      failure="carrier_timeout", tools=[tool("get_order_status", order_id, error="carrier_timeout")])
+    elif action == "tracking":
+        result.update(support.tracking(session_id, order_id))
+        result["tools"] = [tool("get_order_status", order_id, result=order)]
+    else:
+        result.update(handoff(session, order, action, fault))
+    result.update(case_id=case_id, channel=channel, issue=action, actor=actor)
+    cases.reply(session, case_id, channel, result, timestamp)
+    return result
+
+
+def tool(name, order_id, *, result=None, error=None, issue=None):
+    arguments = {"order_id": order_id}
+    if issue:
+        arguments["issue_type"] = issue
+    return {"name": name, "arguments": arguments, "result": result, "error": error}
+
+
+def handoff(session, order, action, fault):
+    order_id = order["id"]
+    lookup = tool("get_order_status", order_id, result=order)
+    if fault == "carrier_timeout":
+        lookup = tool("get_order_status", order_id, error="carrier_timeout")
+    if fault == "ticket_write":
+        return {"answer": "Support hasn’t received a ticket yet. Please retry this action.",
+                "failure": "ticket_write", "tools": [lookup, tool("create_support_ticket", order_id,
+                                                                  issue=action, error="ticket_write")]}
+    result = support.handoff(session["id"], order_id, action)
+    if fault == "ticket_response_lost":
+        key = support.operation_key(session["id"], order_id, action)
+        committed = store.committed_ticket(session, order_id, action, key)
+        if not committed:
+            return {"answer": "I can’t confirm that support received the ticket. Try again to check.",
+                    "failure": "ticket_uncertain", "tools": [lookup, tool("create_support_ticket", order_id,
+                                                                          issue=action, error="response_lost")]}
+        result["ticket_recovery"] = "recovered_persisted_ticket"
+    result["tools"] = [lookup, tool("create_support_ticket", order_id, issue=action, result=result["ticket"])]
+    return result
