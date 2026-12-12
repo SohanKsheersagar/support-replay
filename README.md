@@ -24,9 +24,11 @@ The browser's **Reset demo** button clears tickets and events for its workspace.
 pytest
 python -m app.replay
 python -m app.replay --case tracking-confirmed
+python -m app.replay --split held-out
+python -m app.replay --validate
 ```
 
-The initial replay fixtures cover a confirmed tracking window, an unknown ETA, and a disputed delivery handoff. Each case uses a temporary SQLite database. The final 20-case development and held-out corpus is pending.
+There are 20 synthetic golden cases: 10 development and 10 held-out. Each case uses a temporary SQLite database. See [the fixture dictionary](fixtures/README.md) for the split, policy labels, and grading fields.
 
 ## Scenario status
 

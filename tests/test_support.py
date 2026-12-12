@@ -91,10 +91,7 @@ def test_replay_preserves_demo_tickets(tmp_path, monkeypatch):
     setup_db(tmp_path, monkeypatch)
     session = store.create_session("meera", str(uuid.uuid4()))
     ticket = support.missing_delivery(session, "30641")["ticket"]
-    replay.run({
-        "id": "tracking", "action": "tracking", "customer_id": "priya", "order_id": "10421",
-        "required": "4–7 p.m.", "outcome": "resolved", "event": "status_checked", "has_ticket": False,
-    })
+    assert replay.run(replay.load("development")[0])["passed"]
     assert store.history(session)[0]["ticket_id"] == ticket["id"]
 
 

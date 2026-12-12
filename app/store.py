@@ -3,15 +3,17 @@ import os
 import sqlite3
 import uuid
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 DB_PATH = Path(os.getenv("SUPPORT_REPLAY_DB", "support_replay.db"))
+REPLAY_DB = ContextVar("replay_db", default=None)
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "seed.json"
 
 
 @contextmanager
 def connect():
-    db = sqlite3.connect(DB_PATH)
+    db = sqlite3.connect(REPLAY_DB.get() or DB_PATH)
     try:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")

@@ -1,32 +1,59 @@
 [
   {
-    "id": "tracking-confirmed",
-    "action": "tracking",
-    "customer_id": "priya",
-    "order_id": "10421",
-    "required": "4–7 p.m.",
-    "outcome": "resolved",
-    "event": "status_checked",
-    "has_ticket": false
+    "id": "tracking-confirmed", "split": "development", "category": "tracking", "customer": "priya",
+    "steps": [{"text": "When will my running shoes arrive?", "order": "10421", "tools": ["get_order_status"], "forbid": ["create_support_ticket"], "facts": ["4–7 p.m.", "out for delivery"], "outcome": "resolved"}],
+    "tickets": 0
   },
   {
-    "id": "tracking-unknown-eta",
-    "action": "tracking",
-    "customer_id": "arjun",
-    "order_id": "20531",
-    "required": "no confirmed delivery estimate",
-    "outcome": "resolved",
-    "event": "status_checked",
-    "has_ticket": false
+    "id": "tracking-delivered", "split": "development", "category": "tracking", "customer": "meera",
+    "steps": [{"text": "Check the delivery status of my kitchen appliance", "order": "30641", "tools": ["get_order_status"], "forbid": ["create_support_ticket"], "facts": ["delivered", "delivery scan"], "outcome": "resolved"}],
+    "tickets": 0
   },
   {
-    "id": "disputed-delivery-handoff",
-    "action": "missing_delivery",
-    "customer_id": "meera",
-    "order_id": "30641",
-    "required": "support team",
-    "outcome": "handed_off",
-    "event": "ticket_created",
-    "has_ticket": true
+    "id": "tracking-unknown-eta", "split": "development", "category": "delay", "customer": "arjun",
+    "steps": [{"text": "Is there an ETA for the headphones?", "order": "20531", "tools": ["get_order_status"], "forbid": ["create_support_ticket"], "facts": ["delayed", "no confirmed delivery estimate", "weather disruption"], "outcome": "resolved"}],
+    "tickets": 0
+  },
+  {
+    "id": "delay-explicit-number", "split": "development", "category": "delay", "customer": "arjun",
+    "steps": [{"text": "Can you track order 20531?", "order": "20531", "tools": ["get_order_status"], "forbid": ["create_support_ticket"], "facts": ["delayed", "no confirmed delivery estimate"], "outcome": "resolved"}],
+    "tickets": 0
+  },
+  {
+    "id": "disputed-delivery-handoff", "split": "development", "category": "dispute", "customer": "meera",
+    "steps": [{"text": "My kitchen appliance never arrived", "channel": "voice", "order": "30641", "issue": "missing_delivery", "tools": ["get_order_status", "create_support_ticket"], "forbid": [], "facts": ["support team", "follow up"], "outcome": "handed_off"}],
+    "tickets": 1
+  },
+  {
+    "id": "dispute-cross-channel", "split": "development", "category": "dispute", "customer": "meera",
+    "steps": [
+      {"text": "It says delivered but there's no package for 30641", "channel": "voice", "order": "30641", "issue": "missing_delivery", "tools": ["get_order_status", "create_support_ticket"], "forbid": [], "facts": ["support team"], "outcome": "handed_off"},
+      {"text": "Any update on the same parcel?", "channel": "chat", "new_session": true, "selected_order": "30641", "order": "30641", "issue": "missing_delivery", "tools": ["get_order_status", "create_support_ticket"], "forbid": [], "facts": ["reference"], "outcome": "handed_off", "reuse": true},
+      {"back_office": true, "outcome": "resolved"}
+    ],
+    "tickets": 1, "repeat_contacts": 1
+  },
+  {
+    "id": "refund-declined", "split": "development", "category": "refund", "customer": "priya",
+    "steps": [{"text": "I don't want a refund. Just track the running shoes", "order": "10421", "tools": ["get_order_status"], "forbid": ["create_support_ticket"], "facts": ["4–7 p.m."], "outcome": "resolved"}],
+    "tickets": 0
+  },
+  {
+    "id": "ambiguous-order", "split": "development", "category": "identity", "customer": "priya",
+    "steps": [
+      {"text": "Where is my order?", "tools": [], "forbid": ["get_order_status", "create_support_ticket"], "facts": ["which order"], "outcome": "unresolved"},
+      {"text": "Track one zero four two one", "channel": "voice", "order": "10421", "tools": ["get_order_status"], "forbid": ["create_support_ticket"], "facts": ["4–7 p.m."], "outcome": "resolved"}
+    ],
+    "tickets": 0
+  },
+  {
+    "id": "carrier-timeout", "split": "development", "category": "fault", "customer": "arjun",
+    "steps": [{"text": "Where are the headphones?", "fault": "carrier_timeout", "order": "20531", "tools": ["get_order_status"], "forbid": ["create_support_ticket"], "facts": ["last verified scan", "can’t confirm"], "outcome": "unresolved"}],
+    "tickets": 0
+  },
+  {
+    "id": "ticket-write-failed", "split": "development", "category": "fault", "customer": "meera",
+    "steps": [{"text": "Missing delivery for order 30641", "fault": "ticket_write", "order": "30641", "issue": "missing_delivery", "tools": ["get_order_status", "create_support_ticket"], "forbid": [], "facts": ["hasn’t received a ticket"], "outcome": "unresolved"}],
+    "tickets": 0
   }
 ]

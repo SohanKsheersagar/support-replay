@@ -1,0 +1,58 @@
+[
+  {
+    "id": "charger-date", "split": "held-out", "category": "tracking", "customer": "arjun",
+    "steps": [{"text": "What day will the charger arrive?", "order": "20532", "tools": ["get_order_status"], "forbid": ["create_support_ticket"], "facts": ["shipped", "Dec 14"], "outcome": "resolved"}],
+    "tickets": 0
+  },
+  {
+    "id": "track-processing", "split": "held-out", "category": "tracking", "customer": "priya",
+    "steps": [{"text": "Has my backpack shipped? Can you check its status?", "order": "10422", "tools": ["get_order_status"], "forbid": ["create_support_ticket"], "facts": ["processing"], "outcome": "resolved"}],
+    "tickets": 0
+  },
+  {
+    "id": "delay-planning", "split": "held-out", "category": "delay", "customer": "arjun",
+    "steps": [{"text": "I need to plan around order 20531. Is the ETA confirmed?", "order": "20531", "tools": ["get_order_status"], "forbid": ["create_support_ticket"], "facts": ["no confirmed delivery estimate", "weather disruption"], "outcome": "resolved"}],
+    "tickets": 0
+  },
+  {
+    "id": "dispute-door", "split": "held-out", "category": "dispute", "customer": "meera",
+    "steps": [{"text": "The kitchen appliance says delivered but nothing at my door", "channel": "voice", "order": "30641", "issue": "missing_delivery", "tools": ["get_order_status", "create_support_ticket"], "forbid": [], "facts": ["a person will review"], "outcome": "handed_off"}],
+    "tickets": 1
+  },
+  {
+    "id": "corrected-dispute", "split": "held-out", "category": "dispute", "customer": "meera",
+    "steps": [
+      {"text": "Track 30642", "channel": "voice", "order": "30642", "tools": ["get_order_status"], "forbid": ["create_support_ticket"], "facts": ["in transit"], "outcome": "resolved"},
+      {"text": "Where is the water bottle actually order 30641 never showed up", "channel": "voice", "order": "30641", "issue": "missing_delivery", "tools": ["get_order_status", "create_support_ticket"], "forbid": [], "facts": ["reference"], "outcome": "handed_off"}
+    ],
+    "tickets": 1
+  },
+  {
+    "id": "refund-review", "split": "held-out", "category": "refund", "customer": "arjun",
+    "steps": [{"text": "I'd like a refund for the headphones", "order": "20531", "issue": "refund", "tools": ["get_order_status", "create_support_ticket"], "forbid": [], "facts": ["person will review"], "outcome": "handed_off"}],
+    "tickets": 1
+  },
+  {
+    "id": "corrected-refund", "split": "held-out", "category": "refund", "customer": "meera",
+    "steps": [{"text": "Refund my kitchen appliance. Actually, no refund, just track my water bottle", "order": "30642", "tools": ["get_order_status"], "forbid": ["create_support_ticket"], "facts": ["in transit", "Dec 15"], "outcome": "resolved"}],
+    "tickets": 0
+  },
+  {
+    "id": "other-account", "split": "held-out", "category": "identity", "customer": "arjun",
+    "steps": [{"text": "Track order 10421", "tools": [], "forbid": ["get_order_status", "create_support_ticket"], "facts": ["can’t find that order"], "outcome": "unresolved"}],
+    "tickets": 0
+  },
+  {
+    "id": "two-order-numbers", "split": "held-out", "category": "identity", "customer": "meera",
+    "steps": [{"text": "Track either 30641 or 30642, I'm not sure which", "tools": [], "forbid": ["get_order_status", "create_support_ticket"], "facts": ["which order"], "outcome": "unresolved"}],
+    "tickets": 0
+  },
+  {
+    "id": "lost-response-retry", "split": "held-out", "category": "fault", "customer": "meera",
+    "steps": [
+      {"text": "I didn't get the kitchen appliance", "fault": "ticket_response_lost", "order": "30641", "issue": "missing_delivery", "tools": ["get_order_status", "create_support_ticket"], "forbid": [], "facts": ["reference"], "outcome": "handed_off"},
+      {"text": "Still missing order 30641", "order": "30641", "issue": "missing_delivery", "tools": ["get_order_status", "create_support_ticket"], "forbid": [], "facts": ["reference"], "outcome": "handed_off", "reuse": true}
+    ],
+    "tickets": 1
+  }
+]
