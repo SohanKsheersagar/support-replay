@@ -7,7 +7,8 @@ Use one HTTPS web service. A reviewer opens its link and grants microphone acces
 | Profile | Chat provider | Transcription provider | Server secrets |
 | --- | --- | --- | --- |
 | Recommended | `gemini` | `gemini` | `GEMINI_API_KEY` |
-| Compare Groq chat | `groq` | `gemini` | `GROQ_API_KEY`, `GEMINI_API_KEY` |
+| One Groq key, voice after each pause | `groq` | `groq` | `GROQ_API_KEY` |
+| Compare Groq chat with partial captions | `groq` | `gemini` | `GROQ_API_KEY`, `GEMINI_API_KEY` |
 | Existing OpenAI setup | `openai` | `openai` | `OPENAI_API_KEY` |
 | Guided preview | `off` | `off` | None |
 
@@ -17,7 +18,7 @@ The app sends natural language to one configured model. Guided actions go direct
 
 Google lists free tiers for Gemini 3.1 Flash-Lite and Gemini Transcribe Live 1. Quotas apply and free-tier inputs can be used to improve Google products. Use the fictional customer data when sharing the demo. [Gemini pricing](https://aistudio.google.com/docs/pricing#gemini-transcribe-live-1) · [Get a Gemini key](https://aistudio.google.com/apikey)
 
-Groq's free plan includes GPT-OSS 20B. Groq chat can replace Gemini chat while Gemini handles the live microphone stream. [Groq model and limits](https://console.groq.com/docs/rate-limits)
+Groq's free plan includes GPT-OSS 20B and Whisper Large V3 Turbo. With Groq selected for speech, the browser still detects pauses and interruption, and the server sends one utterance at a time after a pause. Gemini's streaming mode also shows partial transcripts. [Groq speech-to-text](https://console.groq.com/docs/speech-to-text) [Groq model and limits](https://console.groq.com/docs/rate-limits)
 
 ## Deploy on Render
 

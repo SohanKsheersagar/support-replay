@@ -9,9 +9,10 @@ For each ticket, record implementation and test results here. Commit and push th
 | SR-03 | Done (fixture gate) | Analyze a failed session, propose a versioned playbook diff, run replay asynchronously, gate approval, pin session versions, and verify rollback. Include passing and rejected candidates. |
 | SR-04 | Implemented · live verification pending | Integrate OpenAI transcription and tool calling, warm local Kokoro, and implement browser voice streaming, push-to-talk, interruption, fallbacks, and timing. |
 | SR-05 | Done (fixture acceptance) | Add three runnable audio checks, the walkthrough, final scenario matrix, setup, and measured evidence. Record which scenarios ran with live providers and which used fixtures. |
-| SR-06 | Hosted chat and replay verified · live microphone pending | Run all three WAV checks against hosted transcription, the live browser call and interruption, the live draft/replay/approval sequence, and the warmed end-to-end timing sample. Update the evidence with actual metrics and API charges. |
+| SR-06 | Hosted Groq chat, replay, and browser voice verified | Run all three WAV checks against hosted transcription, the live browser call and interruption, the live draft/replay/approval sequence, and the warmed end-to-end timing sample. Update the evidence with actual metrics and API charges. |
 | SR-07 | Implemented · hosted smoke test pending | Add configurable Gemini, Groq, and OpenAI chat models. Add Gemini live transcription and document an HTTPS reviewer deployment. |
 | SR-08 | Done | Stress-test live Groq with synthetic data, harden tool selection, and rerun the browser reviewer flow. |
+| SR-09 | Done | Use the existing Groq key for voice-to-voice turns via Whisper transcription, then verify and start the local call server. |
 
 The initial guided support foundation is published in commit `250a5bb`. It passed nine tests and three seed replay cases.
 
@@ -23,3 +24,4 @@ The initial guided support foundation is published in commit `250a5bb`. It passe
 - **SR-06** — No key was configured during verification. Use the live walkthrough in [SCENARIOS.md](docs/SCENARIOS.md) with a provider key. The recommended setup uses Gemini for chat and streaming speech.
 - **SR-07** — 28 pytest tests, 20 golden replays, and three audio reference checks passed. Mocked transport checks covered Gemini speech and chat, Groq tool arguments, and model changes. The container build and external deployment remain unverified because Docker was unavailable and no provider key was configured. See [hosting setup](docs/HOSTING.md).
 - **SR-08** — 34 pytest tests, all 20 golden conversations, and three audio checks passed. Live Groq chat and draft checks passed. The live baseline passed 7 of 10 development cases and the candidate passed 10 of 10 with zero violations. Approval, a fresh-session handoff, a pinned baseline session, and rollback all passed. The Chromium fixture walkthrough used real local Kokoro synthesis. Hosted microphone transcription still needs a provider key.
+- **SR-09** — 37 pytest tests passed. All three synthetic WAV checks passed with live Groq transcription. Chromium captured a synthetic microphone recording, sent it to Groq Whisper, looked up the correct order with Groq chat, and played the reply with local Kokoro. Voice is configured on localhost using the existing Groq key.

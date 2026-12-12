@@ -68,7 +68,7 @@ def main():
     args = parser.parse_args()
     if args.live:
         if not hosted.speech_provider():
-            parser.error("--live requires GEMINI_API_KEY or OPENAI_API_KEY for the configured speech provider")
+            parser.error("--live requires the key for the configured speech provider")
     selected = [test for test in json.loads((ROOT / "manifest.json").read_text())
                 if args.case in (None, test["id"])]
     if not selected:

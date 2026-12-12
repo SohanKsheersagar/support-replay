@@ -18,7 +18,7 @@ def provider():
 
 
 def speech_provider():
-    return selected("SUPPORT_REPLAY_TRANSCRIPTION_PROVIDER", ("gemini", "openai"))
+    return selected("SUPPORT_REPLAY_TRANSCRIPTION_PROVIDER", ("gemini", "openai", "groq"))
 
 
 def reasoning_model():
@@ -27,5 +27,6 @@ def reasoning_model():
 
 
 def speech_model():
-    default = "gemini-transcribe-live-1" if speech_provider() == "gemini" else "gpt-live-transcribe"
+    defaults = {"gemini": "gemini-transcribe-live-1", "openai": "gpt-live-transcribe", "groq": "whisper-large-v3-turbo"}
+    default = defaults.get(speech_provider(), defaults["openai"])
     return os.getenv("SUPPORT_REPLAY_TRANSCRIPTION_MODEL") or default

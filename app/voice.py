@@ -110,7 +110,7 @@ class Call:
             kind = event.get("type", "")
             item_id = event.get("item_id")
             if kind == "session.updated":
-                await self.send("ready", mode=f"{hosted.speech_provider() or 'fixture'} transcription · Kokoro TTS")
+                await self.send("ready", mode=f"{hosted.speech_provider() or 'fixture'} transcription · Kokoro")
             elif kind == "transcription.preview" and event["turn"] == self.generation:
                 await self.send("partial", turn=self.generation, text=event["text"], replace=True)
             elif kind == "input_audio_buffer.committed" and self.commits:

@@ -24,7 +24,7 @@ Install `espeak-ng` and run `python -m pip install -r requirements-voice.txt`. C
 
 Choose **Talk to support** and allow microphone access. If speech or audio fails, continue in the same chat. Use `SUPPORT_REPLAY_VOICE_FIXTURES=1` for scripted calls and local synthesis without hosted API calls.
 
-Chat and transcription providers are configured separately. Gemini is the one-key option. Groq can replace the chat model while Gemini keeps the streaming transcription. The [hosting guide](docs/HOSTING.md) lists model settings and an HTTPS reviewer deployment.
+Chat and transcription are configured separately. One Groq key can handle both when both providers are set to `groq`. Groq transcribes after each pause. Gemini also supports partial transcription while the caller speaks. The [hosting guide](docs/HOSTING.md) lists model settings and an HTTPS reviewer deployment.
 
 ## Checks
 
@@ -51,7 +51,7 @@ There are 20 synthetic golden cases: 10 development and 10 held-out. Each case u
 | Human resolution | Console → Confirm replacement dispatch | Records evidence and closes the handoff |
 | Carrier and ticket failures | Storefront → Demo faults | Shows last verified facts, a failed write, or a recovered ticket |
 | Playbook replay, approval and rollback | Enable the session playbook in chat, report Meera's appliance missing, and analyze it in the console | Compares and gates fixture candidates |
-| Voice and barge-in | Talk to support or enable the voice fixture | WebSocket fixtures passed. Hosted microphone and OpenAI verification pending. |
+| Voice and barge-in | Talk to support or enable the voice fixture | Live Groq microphone-to-speaker check passed with a recorded caller. Gemini and OpenAI streaming providers are separate options. |
 
 Fixtures live in `fixtures/seed.json`. The deterministic support rules are in `app/support.py`, and SQLite ownership, ticket, and event operations are in `app/store.py`. The conversational model will load the playbook in a later stage.
 

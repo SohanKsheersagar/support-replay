@@ -36,3 +36,7 @@ The final local suite passed 34 tests, all 20 golden conversations, and all thre
 The Groq key covers deployed chat in the current configuration. Live browser speech needs a configured Gemini or OpenAI transcription key. Kokoro synthesis runs locally and needs no key. No live speech provider was configured for this check.
 
 A live Groq replay also passed the release gate. The seeded baseline passed 7 of 10 development cases with zero correct handoffs. The candidate passed 10 of 10 with three correct handoff steps and zero replay violations. Approval, the fresh-session handoff, version pinning, and rollback passed. Earlier attempts exposed provider rate limits and a missed tool choice. The replay now respects rate-limit resets, and verified requests can follow the guided route when a model does not return a usable tool action.
+
+## Groq voice-to-voice check
+
+Groq Whisper Large V3 Turbo passed all three recorded caller checks. Chromium also passed the full microphone-to-speaker flow with a synthetic caller recording, live Groq transcription, Groq GPT-OSS tool selection, and the local Kokoro reply. Denied microphone permission recovered to guided support. Groq sends completed utterances after pauses, so this mode does not show live partial captions.

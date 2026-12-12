@@ -5,9 +5,10 @@ import json
 import os
 from contextlib import asynccontextmanager
 
-from app import gemini_voice, hosted
+from app import gemini_voice, groq_voice, hosted
 
 URL = "wss://api.openai.com/v1/realtime?intent=transcription"
+BUFFERED_STREAMS = (gemini_voice.Stream, groq_voice.Stream)
 
 
 def config():
@@ -28,6 +29,9 @@ async def connect():
         async with gemini_voice.connect() as socket:
             yield socket
         return
+    if hosted.speech_provider() == "groq":
+        yield groq_voice.Stream()
+        return
     from websockets.asyncio.client import connect as websocket_connect
 
     async with websocket_connect(URL, additional_headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]},
@@ -37,19 +41,19 @@ async def connect():
 
 
 async def start(socket):
-    if isinstance(socket, gemini_voice.Stream):
+    if isinstance(socket, BUFFERED_STREAMS):
         await socket.start()
 
 
 async def audio(socket, pcm):
-    if isinstance(socket, gemini_voice.Stream):
+    if isinstance(socket, BUFFERED_STREAMS):
         await socket.audio(pcm)
         return
     await socket.send(json.dumps({"type": "input_audio_buffer.append", "audio": base64.b64encode(pcm).decode()}))
 
 
 async def commit(socket):
-    if isinstance(socket, gemini_voice.Stream):
+    if isinstance(socket, BUFFERED_STREAMS):
         await socket.commit()
         return
     await socket.send('{"type":"input_audio_buffer.commit"}')

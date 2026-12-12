@@ -12,12 +12,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default="http://127.0.0.1:8014")
     parser.add_argument("--chromium")
+    parser.add_argument("--turn-based", action="store_true", help="Check a real Groq turn without expecting partial captions")
     args = parser.parse_args()
     fixture = Path(__file__).resolve().parents[1] / "fixtures" / "audio" / "spoken-id.wav"
+    capture_file = f"{fixture}%noloop" if args.turn_based else str(fixture)
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=args.chromium, args=[
             "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
-            f"--use-file-for-fake-audio-capture={fixture}", "--autoplay-policy=no-user-gesture-required",
+            f"--use-file-for-fake-audio-capture={capture_file}", "--autoplay-policy=no-user-gesture-required",
         ])
         allowed = browser.new_context()
         page = allowed.new_page()
@@ -30,10 +32,12 @@ def main():
         page.on("pageerror", lambda error: history.append(str(error)))
         visit_customer(page, args.base, "Priya Shah")
         page.get_by_role("button", name="Talk to support").click()
-        expect(page.locator("#messages")).to_contain_text("Please track order one zero four two one.", timeout=20000)
-        expect(page.locator("#messages")).to_contain_text("4–7 p.m.")
-        expect(page.locator("#voice-state")).to_have_text("Speaking", timeout=15000)
-        assert any("Transcribing… Please track order" in state for state in page.evaluate("window.voiceStates"))
+        expect(page.locator("#messages")).to_contain_text("4–7 p.m.", timeout=20000)
+        if not args.turn_based:
+            expect(page.locator("#messages")).to_contain_text("Please track order one zero four two one.")
+        page.wait_for_function("window.voiceStates.includes('Speaking')", timeout=15000)
+        stage = "Transcribing…" if args.turn_based else "Transcribing… Please track order"
+        assert any(stage in state for state in page.evaluate("window.voiceStates"))
         assert not history, history
         page.get_by_role("button", name="End call").click()
         allowed.close()
@@ -48,7 +52,8 @@ def main():
         page.get_by_role("button", name="Check order status").click()
         expect(page.locator("#messages")).to_contain_text("4–7 p.m.")
         browser.close()
-    print("PASS browser microphone PCM, partial transcript and denied-permission recovery (mocked STT and reasoning)")
+    mode = "live Groq speech-to-text, tool call and Kokoro reply" if args.turn_based else "mocked STT and reasoning"
+    print(f"PASS browser microphone and denied-permission recovery ({mode})")
 
 
 if __name__ == "__main__":
