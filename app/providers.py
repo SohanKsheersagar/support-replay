@@ -57,12 +57,13 @@ def decide(session, text, selected_order=None, version=None, draft_text=None):
     started = perf_counter()
     orders = store.orders_for(session["id"])
     previous_issue = cases.last_issue(session)
-    original, intended_order = intent.route(text, orders, selected_order, previous_issue)
-    authorized = {order["id"]: order for order in orders}
-    if intended_order and intended_order not in authorized:
+    last_reply = cases.last_reply(session["id"])
+    original, intended_order = intent.route(text, orders, selected_order, previous_issue,
+                                            last_reply.get("pending_order_action"))
+    if original not in intent.TOOL_ACTIONS or not intended_order:
+        return rules_proposal(original, intended_order)
+    if not any(order["id"] == intended_order for order in orders):
         return rules_proposal(None, intended_order)
-    if len(intent.order_numbers(intent.latest_request(text))) > 1:
-        return rules_proposal(None, None)
     version = version or session["skill_version"]
     context = {
         "caller": text,

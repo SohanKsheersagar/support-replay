@@ -74,6 +74,16 @@ def reply(session, case_id, channel, result, timestamp):
         record(db, session, case_id, "reply", channel, result.get("actor", "guided"), result, timestamp)
 
 
+def last_reply(session_id):
+    with store.connect() as db:
+        row = db.execute(
+            """SELECT detail FROM case_events WHERE session_id=? AND kind='reply'
+               ORDER BY id DESC LIMIT 1""",
+            (session_id,),
+        ).fetchone()
+    return json.loads(row["detail"]) if row else {}
+
+
 def back_office(session, case_id, timestamp=None):
     with store.connect() as db:
         db.execute("BEGIN IMMEDIATE")

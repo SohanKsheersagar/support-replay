@@ -40,3 +40,7 @@ A live Groq replay also passed the release gate. The seeded baseline passed 7 of
 ## Groq voice-to-voice check
 
 Groq Whisper Large V3 Turbo passed all three recorded caller checks. Chromium also passed the full microphone-to-speaker flow with a synthetic caller recording, live Groq transcription, Groq GPT-OSS tool selection, and the local Kokoro reply. Denied microphone permission recovered to guided support. Groq sends completed utterances after pauses, so this mode does not show live partial captions.
+
+## Conversational scope regression
+
+The reported Arjun and charger conversation reproduced the problem: the repeat and price turns both caused carrier lookups. The corrected app passed 53 tests and both golden splits. The configured chat API and a live browser test with recorded caller audio verified the correction. Spoken tracking made one carrier lookup; repeating, asking for the price, asking about model identity or DSA, and asking for another customer's order made zero tool calls. Separate API checks covered unavailable delivery details, nonexistent and malformed order numbers, and clarification followed by an item name.

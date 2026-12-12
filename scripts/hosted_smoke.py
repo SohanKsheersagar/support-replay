@@ -114,11 +114,46 @@ def verify_approval(browser):
     print("PASS live approval, fresh session handoff, pinned baseline, and rollback", flush=True)
 
 
+def verify_boundaries(browser):
+    sid = start(browser, "arjun")
+    selected = {"order_id": "20532"}
+    tracking = chat(browser, sid, "Can I know where the order is?", **selected)
+    assert tracking["order"]["id"] == "20532" and tracking["tools"], tracking
+    repeated = chat(browser, sid, "Sorry I couldn't hear you.", **selected)
+    assert repeated["answer"] == tracking["answer"] and not repeated["tools"], repeated
+    examples = [
+        ("Price.", "don’t have prices"),
+        ("No, no, I meant what is the price of the order.", "don’t have prices"),
+        ("What is my tracking number?", "isn’t available"),
+        ("Can you tell me the delivery address?", "isn’t available"),
+        ("Which model are you using?", "Support Replay order support assistant"),
+        ("What is DSA?", "I can help with order tracking"),
+        ("Teach me how to track the order of nodes in a linked list.", "I can help with order tracking"),
+        ("Where is the package installed in Python?", "I can help with order tracking"),
+        ("Track order 10421.", "can’t find that order"),
+        ("What is the delivery status of order 99999?", "can’t find that order"),
+        ("Track order 9999.", "can’t find that order"),
+    ]
+    print("PASS tracking followed by an exact repeat without another lookup", flush=True)
+    for text, phrase in examples:
+        answer = chat(browser, sid, text, **selected)
+        assert phrase in answer["answer"], (text, answer)
+        assert not answer["tools"] and not answer.get("ticket") and answer["case_id"] is None, (text, answer)
+        print(f"PASS {text} / {answer['answer']}", flush=True)
+    assert len(store.history(sid)) == 1, "Only the tracking request may read carrier data"
+    clear = chat(browser, sid, "Where is my order?")
+    assert "Which order" in clear["answer"] and not clear["tools"]
+    assert chat(browser, sid, "The charger.")["order"]["id"] == "20532"
+    print("PASS order clarification and item-only follow-up", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--env-file", default=".env")
-    parser.add_argument("--draft", action="store_true")
-    parser.add_argument("--approval", action="store_true", help="Run one live evaluation and release in isolation")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--draft", action="store_true")
+    mode.add_argument("--approval", action="store_true", help="Run one live evaluation and release in isolation")
+    mode.add_argument("--boundaries", action="store_true", help="Reproduce the reported voice conversation via the API")
     args = parser.parse_args()
     load_dotenv(args.env_file)
     if not hosted.provider():
@@ -132,6 +167,8 @@ def main():
             print(f"Hosted chat: {hosted.provider()}/{hosted.reasoning_model()}", flush=True)
             if args.approval:
                 verify_approval(browser)
+            elif args.boundaries:
+                verify_boundaries(browser)
             else:
                 verify(browser, args.draft)
 

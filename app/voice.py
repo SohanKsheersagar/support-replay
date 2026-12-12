@@ -196,5 +196,5 @@ async def voice(browser: WebSocket, session_id: str):
         if call.worker:
             call.worker.cancel()
             await asyncio.gather(call.worker, return_exceptions=True)
-        with suppress(RuntimeError):
+        with suppress(RuntimeError, WebSocketDisconnect):
             await browser.close()

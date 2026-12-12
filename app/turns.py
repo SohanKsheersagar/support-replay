@@ -5,28 +5,41 @@ import sqlite3
 from app import cases, intent, store, support
 
 FAULTS = ("carrier_timeout", "ticket_write", "ticket_response_lost", "reasoning_unavailable")
-ACTIONS = ("tracking", "missing_delivery", "refund")
+SCOPE = "I can help with order tracking, missing deliveries, and refund review."
+DIRECT_ANSWERS = {
+    "price_unavailable": "I don’t have prices or payment amounts for demo orders.",
+    "detail_unavailable": "That detail isn’t available in the demo order records. " + SCOPE,
+    "identity": "I’m the Support Replay order support assistant. " + SCOPE,
+    "out_of_scope": SCOPE,
+}
 
 
 def run(session_id, text, channel, *, action=None, order_id=None, fault=None, timestamp=None, actor="guided", playbook_policy=None, interpret=True, provider_failure=None):
     session = cases.identity(session_id)
     timestamp = timestamp or cases.now()
     if interpret and not action and fault != "reasoning_unavailable":
-        action, order_id = intent.route(text, store.orders_for(session_id), order_id, cases.last_issue(session))
+        last_reply = cases.last_reply(session_id)
+        action, order_id = intent.route(text, store.orders_for(session_id), order_id, cases.last_issue(session),
+                                        last_reply.get("pending_order_action"))
     order = store.order_for(session_id, order_id) if order_id else None
     missed_handoff = False
     if order and order["status"] == "delivered":
         missed_handoff = playbook_policy == "delivered_status_only" and action == "missing_delivery"
         if playbook_policy == "any_delivered_order" and action == "tracking":
             action = "missing_delivery"
-    case_id = cases.contact(session, action, order_id if order else None, channel, text, timestamp)
+    issue = action if action in intent.TOOL_ACTIONS else None
+    case_id = cases.contact(session, issue, order_id if order else None, channel, text, timestamp)
     result = {"outcome": "unresolved", "tools": []}
     replacement = cases.replacement_evidence(session, case_id) if case_id and action == "missing_delivery" else None
     if fault == "reasoning_unavailable":
         result.update(answer="I couldn’t interpret that request. Choose an order and use the guided actions.",
                       failure="reasoning_unavailable", provider_failure=provider_failure)
+    elif action == "repeat":
+        result.update(answer=cases.last_reply(session_id).get("answer") or "I haven’t shared a reply yet. " + SCOPE)
+    elif action in DIRECT_ANSWERS:
+        result.update(answer=DIRECT_ANSWERS[action])
     elif not order_id:
-        result.update(answer="Which order do you mean? Tell me the item or the order number.")
+        result.update(answer="Which order do you mean? Tell me the item or the order number.", pending_order_action=issue)
     elif not order:
         result.update(answer="I can’t find that order in the selected demo account.", failure="order_unavailable")
     elif not action:
@@ -49,7 +62,7 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
         result["tools"] = [tool("get_order_status", order_id, result=order)]
     else:
         result.update(handoff(session, order, action, fault))
-    result.update(case_id=case_id, channel=channel, issue=action, actor=actor)
+    result.update(case_id=case_id, channel=channel, issue=issue, actor=actor)
     cases.reply(session, case_id, channel, result, timestamp)
     return result
 

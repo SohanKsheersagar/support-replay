@@ -13,6 +13,7 @@ For each ticket, record implementation and test results here. Commit and push th
 | SR-07 | Implemented · hosted smoke test pending | Add configurable Gemini, Groq, and OpenAI chat models. Add Gemini live transcription and document an HTTPS reviewer deployment. |
 | SR-08 | Done | Stress-test live Groq with synthetic data, harden tool selection, and rerun the browser reviewer flow. |
 | SR-09 | Done | Use the existing Groq key for voice-to-voice turns via Whisper transcription, then verify and start the local call server. |
+| SR-10 | Done | Reproduce the repeated tracking reply and verify the voice and chat boundaries for unsupported requests, out-of-scope questions, repeats, and wrong orders. |
 
 The initial guided support foundation is published in commit `250a5bb`. It passed nine tests and three seed replay cases.
 
@@ -25,3 +26,4 @@ The initial guided support foundation is published in commit `250a5bb`. It passe
 - **SR-07** — 28 pytest tests, 20 golden replays, and three audio reference checks passed. Mocked transport checks covered Gemini speech and chat, Groq tool arguments, and model changes. The container build and external deployment remain unverified because Docker was unavailable and no provider key was configured. See [hosting setup](docs/HOSTING.md).
 - **SR-08** — 34 pytest tests, all 20 golden conversations, and three audio checks passed. Live Groq chat and draft checks passed. The live baseline passed 7 of 10 development cases and the candidate passed 10 of 10 with zero violations. Approval, a fresh-session handoff, a pinned baseline session, and rollback all passed. The Chromium fixture walkthrough used real local Kokoro synthesis. Hosted microphone transcription still needs a provider key.
 - **SR-09** — 37 pytest tests passed. All three synthetic WAV checks passed with live Groq transcription. Chromium captured a synthetic microphone recording, sent it to Groq Whisper, looked up the correct order with Groq chat, and played the reply with local Kokoro. Voice is configured on localhost using the existing Groq key.
+- **SR-10** — Reproduced the reported tracking loop with live Groq. Fixed repeat playback, unsupported fields, order clarification, and out-of-scope prompts. All 53 pytest tests, 20 golden cases, and three audio reference checks passed. Live browser verification used Groq microphone transcription and Kokoro playback. Only the initial tracking question called a tool across six spoken turns.

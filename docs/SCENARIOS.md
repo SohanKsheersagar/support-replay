@@ -75,3 +75,18 @@ python -m scripts.hosted_smoke --approval
 ```
 
 The approval command makes multiple hosted requests and may pause during the provider's rate-limit window. It uses synthetic orders and does not print credentials or change the regular demo database.
+
+## Voice and chat scope checks
+
+Select Arjun and his charger, then ask the following in a single call or chat.
+
+| Say | Expected behavior |
+| --- | --- |
+| “Can I know where the order is?” | Checks the carrier and gives the charger's verified status. |
+| “Sorry, I couldn't hear you.” | Repeats the saved reply from this session without a new lookup. |
+| “Price.” Then “No, I meant the price of the order.” | Says the demo has no prices or payment amounts. No carrier or ticket tool runs. |
+| “What is my tracking number?” or “Can you tell me the delivery address?” | Explains that the detail is unavailable. |
+| “Which model are you using?” or “What is DSA?” | Explains the support role or returns to supported topics. |
+| “Track order 10421” or “Track order 99999.” | Gives the same unavailable-order response for a foreign or nonexistent order. |
+
+The exact reported conversation and other edge cases can be exercised through the configured app with `python -m scripts.hosted_smoke --boundaries`. The run uses a temporary workspace and checks that the unsupported requests create no cases, tickets, or carrier lookups.
