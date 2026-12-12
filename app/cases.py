@@ -96,6 +96,17 @@ def back_office(session, case_id, timestamp=None):
         return {"case_id": case_id, "ticket_id": row["ticket_id"], "outcome": "resolved"}
 
 
+def replacement_evidence(session, case_id):
+    with store.connect() as db:
+        event = db.execute(
+            """SELECT e.detail FROM case_events e JOIN cases c ON c.id = e.case_id
+               WHERE c.id = ? AND c.workspace_id = ? AND c.customer_id = ? AND e.kind = 'replacement_dispatched'
+               ORDER BY e.id DESC LIMIT 1""",
+            (case_id, session["workspace_id"], session["customer_id"]),
+        ).fetchone()
+    return json.loads(event["detail"]) if event else None
+
+
 def evidence(session):
     with store.connect() as db:
         rows = db.execute(

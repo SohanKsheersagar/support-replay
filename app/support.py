@@ -12,7 +12,8 @@ def tracking(session_id, order_id):
     order = require_order(session_id, order_id)
     eta = (f"The confirmed delivery window is {order['eta']}." if order["eta"]
            else "There is no confirmed delivery estimate yet.")
-    answer = f"Your {order['item']} is {order['status']}. {eta} Latest carrier update: {order['last_event']}."
+    carrier_event = order["last_event"].rstrip(".")
+    answer = f"The carrier lists your {order['item']} as {order['status']}. {eta} Latest carrier update: {carrier_event}."
     evidence = f"{answer} Carrier record updated at {order['updated_at']}."
     store.event(session_id, store.session_customer(session_id), order_id, "status_checked", "carrier_fixture", evidence)
     return {"answer": answer, "order": order, "outcome": "resolved"}

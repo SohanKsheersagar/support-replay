@@ -130,4 +130,7 @@ def test_streamed_model_tool_request_is_validated_before_execution(browser, monk
     fallback = providers.live_turn(session, "Track my running shoes", "voice")
     assert fallback["failure"] == "reasoning_unavailable" and not fallback["tools"]
     args = '{"order_id":'
-    assert providers.live_turn(session, "Track my running shoes", "voice")["outcome"] == "unresolved"
+    known = providers.live_turn(session, "Track my running shoes", "voice")
+    assert known["outcome"] == "resolved" and known["actor"] == "guided"
+    ambiguous = providers.live_turn(session, "Where is my order?", "voice")
+    assert ambiguous["outcome"] == "unresolved" and not ambiguous["tools"]

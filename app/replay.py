@@ -116,6 +116,8 @@ def run_steps(case, decision):
         problem, violation = grade(step, result, prior_ticket)
         correct_outcomes += result["outcome"] == step["outcome"]
         correct_handoffs += step["outcome"] == "handed_off" and bool(result.get("ticket")) and not (problem or violation)
+        if result.get("provider_failure"):
+            problem.append(result["provider_failure"])
         failures.extend(problem)
         violations.extend(violation)
         case_id = result.get("case_id")

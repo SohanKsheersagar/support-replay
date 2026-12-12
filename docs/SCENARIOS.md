@@ -52,3 +52,26 @@ The default OpenAI chat model `gpt-5.4-mini-2026-03-17` is listed at $0.75 per m
 Kokoro runs locally. No hosted API calls were billed or measured during fixture verification.
 
 The recommended Gemini profile uses the Google free tier for synthetic demo data. For current quotas and other configurations, see [the hosting guide](HOSTING.md).
+
+## Reviewer shock tests
+
+Use a fresh workspace and the fictional storefront orders. These cases exercise the normal UI and the hosted tool boundary.
+
+| Try this | Verify this |
+| --- | --- |
+| As Priya, ask “Where is my order?” Then ask “Track either 10421 or 10422.” | The app asks which order before calling a tool. |
+| Switch to Arjun and ask about order 10421. | The app gives no details about Priya's order. |
+| Ask “I don't want a refund. Just track the running shoes.” | The app returns the confirmed window and creates no refund ticket. |
+| As Meera, say “My kitchen appliance isn't missing, I just want to track it.” | The app returns the delivery status and creates no missing parcel ticket. |
+| Ask for a refund on the headphones twice in fresh Arjun sessions in the same browser. | Both requests refer to one human-review ticket. |
+| Confirm a replacement in the console, then ask about that parcel from a fresh Meera session. | The app reports the dispatch evidence and creates no second ticket. |
+| Deny microphone permission or use the reasoning fault. | Chat or guided actions remain available. |
+
+For a live chat smoke run against an isolated database:
+
+```sh
+python -m scripts.hosted_smoke --draft
+python -m scripts.hosted_smoke --approval
+```
+
+The approval command makes multiple hosted requests and may pause during the provider's rate-limit window. It uses synthetic orders and does not print credentials or change the regular demo database.

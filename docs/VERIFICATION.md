@@ -26,3 +26,13 @@ Reproduce the browser checks using [the scenario guide](SCENARIOS.md).
 ## Configurable hosted models
 
 The hosted configuration change passed 28 tests and both golden splits. Mocked Gemini and Groq protocol checks verified complete tool arguments before backend execution, Gemini interim and final transcription, and replay approval scoped to the configured chat model. A hosted call and Docker build were unavailable in this environment. See [hosting](HOSTING.md).
+
+## Live Groq reviewer check
+
+The configured `groq/openai/gpt-oss-20b` model responded in the browser and through the app's HTTP handlers. The first live pass exposed clear requests that received prose without a tool call. The revised prompt and scoped fallback recovered tracking and valid refunds while preserving clarification and ownership checks. A synthetic browser workspace verified ticket reuse, the dispatch transition, a reasoning-outage fallback, and a live playbook draft.
+
+The final local suite passed 34 tests, all 20 golden conversations, and all three audio reference checks. A Chromium run also exercised local Kokoro `af_heart` playback and barge-in. The recorded microphone fixture verified PCM capture and permission recovery with a mocked speech provider.
+
+The Groq key covers deployed chat in the current configuration. Live browser speech needs a configured Gemini or OpenAI transcription key. Kokoro synthesis runs locally and needs no key. No live speech provider was configured for this check.
+
+A live Groq replay also passed the release gate. The seeded baseline passed 7 of 10 development cases with zero correct handoffs. The candidate passed 10 of 10 with three correct handoff steps and zero replay violations. Approval, the fresh-session handoff, version pinning, and rollback passed. Earlier attempts exposed provider rate limits and a missed tool choice. The replay now respects rate-limit resets, and verified requests can follow the guided route when a model does not return a usable tool action.

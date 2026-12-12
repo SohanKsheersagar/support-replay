@@ -9,6 +9,7 @@ import httpx
 from app import gemini, hosted
 
 GROQ_CHAT = "https://api.groq.com/openai/v1/chat/completions"
+GPT_OSS = {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}
 
 
 def generate(instructions, packet, max_tokens, tools=()):
@@ -24,6 +25,8 @@ def generate(instructions, packet, max_tokens, tools=()):
         "max_completion_tokens": max_tokens,
         "stream": True,
     }
+    if model in GPT_OSS:
+        body.update(reasoning_effort="low", include_reasoning=False)
     if tools:
         body["tools"] = [
             {"type": "function", "function": {key: tool[key] for key in ("name", "description", "parameters")}}

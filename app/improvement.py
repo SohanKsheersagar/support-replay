@@ -129,7 +129,11 @@ def compare(workspace_id, candidate_id, fixture_failure=False):
                   "model": providers.reasoning_model() if live else "fixture-parser", "fixes_target": fixes_target,
                   "base_version": candidate["base"], "candidate_version": candidate["version"],
                   "baseline": score(baseline), "revision": score(revision)}
-        status = "passed" if passed else "rejected"
+        rate_limited = any(
+            turn.get("provider_failure") == "provider HTTP 429"
+            for row in baseline + revision for turn in row["steps"]
+        )
+        status = "passed" if passed else ("failed" if rate_limited else "rejected")
     except Exception as exc:
         report, status = {"error": str(exc)}, "failed"
     with store.connect() as db:
@@ -144,7 +148,7 @@ def evaluate(corpus, version, live):
 
         def decision(session_id, message, channel, **settings):
             return providers.live_turn(cases.identity(session_id), message, channel, version=version,
-                                       draft_text=text, **settings)
+                                       draft_text=text, retry_rate_limit=True, **settings)
     return [replay.run(row, decision) for row in corpus]
 
 

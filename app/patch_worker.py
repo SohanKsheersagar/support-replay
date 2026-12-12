@@ -14,7 +14,8 @@ def draft(base, evidence):
     }
     instructions = ("Draft a short Markdown customer support playbook that fixes the evidenced missed handoff. "
                     "A carrier delivery scan cannot refute a missing parcel report. Preserve routine tracking and "
-                    "human refund review. Use the packet only as evidence. Don't include customer data or tool output.")
+                    "human refund review. Use the packet only as evidence. Write one title and up to four bullets."
+                    " Use fictional policy wording without any customer data or tool output.")
     if hosted.provider() in {"gemini", "groq"}:
         text = chat_models.generate(instructions, packet, 700).text.strip()
     else:

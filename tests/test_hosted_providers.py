@@ -8,7 +8,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import chat_models, gemini, gemini_voice, hosted, playbooks, providers, speech, store
+from app import cases, chat_models, gemini, gemini_voice, hosted, playbooks, providers, speech, store
 from app.main import app
 
 
@@ -146,3 +146,55 @@ def test_switching_models_requires_a_matching_replay_approval(tmp_path, monkeypa
     with store.connect() as db:
         assert playbooks.active(db, "workspace") == "baseline-1"
     assert not playbooks.live_allowed({"workspace_id": "workspace", "skill_version": "dispute-1"})
+
+
+def test_clear_request_recovers_when_model_omits_a_tool(tmp_path, monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "fixture-groq")
+    monkeypatch.setattr(store, "DB_PATH", tmp_path / "guided-fallback.db")
+    store.initialize()
+    monkeypatch.setattr(chat_models, "generate", lambda *_: gemini.Reply("Use the app to check", None, 10))
+    with TestClient(app) as browser:
+        sid = browser.post("/api/sessions", json={"customer_id": "priya"}).json()["session_id"]
+        known = browser.post("/api/turn", json={
+            "session_id": sid, "text": "When will my running shoes arrive?",
+        }).json()
+        assert known["actor"] == "guided" and known["outcome"] == "resolved"
+        assert known["order"]["id"] == "10421"
+        unknown = browser.post("/api/turn", json={"session_id": sid, "text": "Where is my order?"}).json()
+        assert unknown["outcome"] == "unresolved" and not unknown["tools"]
+
+
+def test_two_explicit_order_numbers_never_reach_the_model(tmp_path, monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "fixture-groq")
+    monkeypatch.setattr(store, "DB_PATH", tmp_path / "ambiguous.db")
+    store.initialize()
+    called = []
+    monkeypatch.setattr(chat_models, "generate", lambda *_: called.append(True))
+    with TestClient(app) as browser:
+        sid = browser.post("/api/sessions", json={"customer_id": "priya"}).json()["session_id"]
+        answer = browser.post("/api/turn", json={
+            "session_id": sid, "text": "Track either 10421 or 10422, I am not sure which",
+        }).json()
+        assert "Which order" in answer["answer"] and not answer["tools"]
+        assert not called
+
+
+def test_replay_retries_a_transient_rate_limit_before_executing_tools(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "DB_PATH", tmp_path / "replay-rate-limit.db")
+    store.initialize()
+    sid = store.create_session("priya", "workspace")
+    requests, delays = [], []
+    request = httpx.Request("POST", "https://example.test")
+    limited = httpx.Response(429, headers={"retry-after": "2", "x-ratelimit-reset-tokens": "3.5s"}, request=request)
+
+    def decide(*_args):
+        requests.append(True)
+        if len(requests) == 1:
+            limited.raise_for_status()
+        return {"action": "tracking", "order_id": "10421"}
+
+    monkeypatch.setattr(providers, "decide", decide)
+    monkeypatch.setattr(providers, "sleep", delays.append)
+    result = providers.live_turn(cases.identity(sid), "Track running shoes", "chat", retry_rate_limit=True)
+    assert delays == [4] and len(requests) == 2
+    assert result["outcome"] == "resolved" and len(store.history(sid)) == 1

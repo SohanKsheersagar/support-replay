@@ -8,7 +8,7 @@ FAULTS = ("carrier_timeout", "ticket_write", "ticket_response_lost", "reasoning_
 ACTIONS = ("tracking", "missing_delivery", "refund")
 
 
-def run(session_id, text, channel, *, action=None, order_id=None, fault=None, timestamp=None, actor="guided", playbook_policy=None, interpret=True):
+def run(session_id, text, channel, *, action=None, order_id=None, fault=None, timestamp=None, actor="guided", playbook_policy=None, interpret=True, provider_failure=None):
     session = cases.identity(session_id)
     timestamp = timestamp or cases.now()
     if interpret and not action and fault != "reasoning_unavailable":
@@ -21,9 +21,10 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
             action = "missing_delivery"
     case_id = cases.contact(session, action, order_id if order else None, channel, text, timestamp)
     result = {"outcome": "unresolved", "tools": []}
+    replacement = cases.replacement_evidence(session, case_id) if case_id and action == "missing_delivery" else None
     if fault == "reasoning_unavailable":
         result.update(answer="I couldn’t interpret that request. Choose an order and use the guided actions.",
-                      failure="reasoning_unavailable")
+                      failure="reasoning_unavailable", provider_failure=provider_failure)
     elif not order_id:
         result.update(answer="Which order do you mean? Tell me the item or the order number.")
     elif not order:
@@ -35,6 +36,11 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
                              f"The last verified scan was {order['last_event']} at {order['updated_at']}. "
                              "You can retry the status check or report a missing delivery.",
                       failure="carrier_timeout", tools=[tool("get_order_status", order_id, error="carrier_timeout")])
+    elif replacement:
+        result.update(
+            answer=f"A replacement was dispatched. Your dispatch reference is {replacement['reference']}.",
+            outcome="resolved", replacement=replacement,
+        )
     elif missed_handoff:
         checked = support.tracking(session_id, order_id)
         result.update(answer=checked["answer"], failure="missed_handoff", tools=[tool("get_order_status", order_id, result=order)])

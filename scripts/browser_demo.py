@@ -44,7 +44,7 @@ def walkthrough(page, base, video):
     initial = visit_customer(page, base, "Meera Iyer", "30641")
     scripted_call(page)
     voice_line(page, "My kitchen appliance never arrived.")
-    expect(page.locator("#messages")).to_contain_text("Your kitchen appliance is delivered")
+    expect(page.locator("#messages")).to_contain_text("The carrier lists your kitchen appliance as delivered")
     show(page, 8500, video)
     page.get_by_role("button", name="End call").click()
     page.get_by_role("link", name="Reviewer console").click()
@@ -75,7 +75,7 @@ def walkthrough(page, base, video):
     expect(page.locator("#voice-state")).to_have_text("Speaking", timeout=15000)
     ticket = re.search(r"SR-[0-9A-F]+", page.locator("#messages").inner_text()).group(0)
     voice_line(page, "Actually, track my water bottle.")
-    expect(page.locator("#messages")).to_contain_text("Your water bottle is in transit")
+    expect(page.locator("#messages")).to_contain_text("The carrier lists your water bottle as in transit")
     show(page, 8500, video)
     page.get_by_role("button", name="End call").click()
 

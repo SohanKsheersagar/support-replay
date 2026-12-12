@@ -98,3 +98,41 @@ def test_status_change_without_dispatch_does_not_verify_resolution(client):
         db.execute("UPDATE tickets SET status = 'completed' WHERE id = ?", (reply["ticket"]["id"],))
     assert cases.review(cases.identity(sid))["metrics"]["verified_human_assisted_resolutions"] == 0
     assert cases.review(cases.identity(sid))["metrics"]["open_handoffs"] == 1
+
+
+def test_negating_missing_parcel_does_not_open_a_ticket(client):
+    sid = session(client)
+    for text in ("My kitchen appliance isn't missing. I just want to track it.",
+                 "No missing parcel. I just want tracking for the kitchen appliance."):
+        result = chat(client, sid, text)
+        assert result["outcome"] == "resolved"
+        assert result["order"]["id"] == "30641"
+        assert "ticket" not in result
+
+
+def test_followup_after_verified_dispatch_returns_evidence_without_another_ticket(client):
+    sid = session(client)
+    handoff = chat(client, sid, "My kitchen appliance never arrived.")
+    replacement = client.post("/api/replacement", json={"session_id": sid, "case_id": handoff["case_id"]})
+    assert replacement.status_code == 200
+
+    followup = chat(client, session(client), "Any update on the same parcel?", order_id="30641")
+    assert followup["outcome"] == "resolved"
+    assert followup["replacement"]["ticket_id"] == handoff["ticket"]["id"]
+    assert followup["tools"] == []
+    with store.connect() as db:
+        assert db.execute("SELECT count(*) FROM tickets").fetchone()[0] == 1
+
+
+def test_verified_dispute_uses_human_queue_if_model_asks_to_track(client, monkeypatch):
+    from app import chat_models, gemini, providers
+
+    monkeypatch.setenv("GROQ_API_KEY", "fixture-groq")
+    monkeypatch.setattr(chat_models, "generate", lambda *_: gemini.Reply("", ("get_order_status", {"order_id": "30641"}), 2))
+    sid = session(client)
+    result = providers.live_turn(
+        cases.identity(sid), "It says delivered but there's no package for 30641", "voice", version="dispute-1",
+    )
+    assert result["actor"] == "guided"
+    assert result["outcome"] == "handed_off"
+    assert result["ticket"]["id"]
