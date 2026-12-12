@@ -1,0 +1,32 @@
+[
+  {
+    "id": "tracking-confirmed",
+    "action": "tracking",
+    "customer_id": "priya",
+    "order_id": "10421",
+    "required": "4–7 p.m.",
+    "outcome": "resolved",
+    "event": "status_checked",
+    "has_ticket": false
+  },
+  {
+    "id": "tracking-unknown-eta",
+    "action": "tracking",
+    "customer_id": "arjun",
+    "order_id": "20531",
+    "required": "no confirmed delivery estimate",
+    "outcome": "resolved",
+    "event": "status_checked",
+    "has_ticket": false
+  },
+  {
+    "id": "disputed-delivery-handoff",
+    "action": "missing_delivery",
+    "customer_id": "meera",
+    "order_id": "30641",
+    "required": "support team",
+    "outcome": "handed_off",
+    "event": "ticket_created",
+    "has_ticket": true
+  }
+]

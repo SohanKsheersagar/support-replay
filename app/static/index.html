@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Support Replay</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/session.css">
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/"><span>Support Replay</span></a>
+    <a href="/console">Reviewer console ↗</a>
+  </header>
+  <main class="layout">
+    <section class="intro">
+      <h1>Support Replay</h1>
+      <p>Track an order, report a missing parcel, and review the evidence behind the outcome.</p>
+      <div class="proof"><span class="dot"></span> Guided support · Synthetic demo data</div>
+    </section>
+    <section class="panel" id="setup">
+      <h2>Try as a demo customer</h2>
+      <label for="customer">Choose a customer</label>
+      <select id="customer"></select>
+      <button id="start" class="primary">Start support session</button>
+    </section>
+    <section class="panel session hidden" id="support">
+      <div class="session-head">
+        <div>
+          <h2>Viewing as <span id="customer-name"></span></h2>
+          <small id="session-label"></small>
+        </div>
+        <div class="head-actions">
+          <button id="reset" class="quiet">Reset demo</button>
+          <button id="switch" class="quiet">Switch customer</button>
+        </div>
+      </div>
+      <div class="session-body">
+        <aside>
+          <label for="order">Select an order</label>
+          <select id="order"></select>
+          <div id="order-detail" class="order-card"></div>
+          <button id="tracking" class="secondary">Check order status</button>
+          <button id="missing" class="secondary">Report missing delivery</button>
+        </aside>
+        <section class="conversation" aria-label="Support conversation">
+          <div class="conversation-title"><b>Support conversation</b></div>
+          <div id="messages" class="messages" role="log">
+            <div class="empty">Choose an action to begin.</div>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

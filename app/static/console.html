@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Support Replay · Console</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/console.css">
+  <script defer src="/static/console.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">Support Replay</a>
+    <a href="/">Customer demo ↗</a>
+  </header>
+  <main class="console">
+    <p class="eyebrow">SUPPORT CONSOLE</p>
+    <h1>Outcome evidence</h1>
+    <p class="muted">Review carrier checks, ticket creation, and repeat contacts in the current browser workspace.</p>
+    <div class="console-controls">
+      <label for="session-id">Demo session ID</label>
+      <input id="session-id" placeholder="Start a customer session first">
+      <button id="load-history" class="primary">Load timeline</button>
+    </div>
+    <div id="timeline" class="timeline" aria-live="polite">
+      <div class="empty">Start a session in the customer demo to view its timeline.</div>
+    </div>
+    <div class="console-foot"><span class="dot"></span> Deterministic fixtures</div>
+  </main>
+</body>
+</html>

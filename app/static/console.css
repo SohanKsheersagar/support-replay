@@ -1,0 +1,60 @@
+.console{
+  max-width:850px;
+  margin:70px auto;
+  padding:0 24px
+}
+.console h1{
+  font-size:42px
+}
+.console-controls{
+  display:grid;
+  grid-template-columns:1fr auto;
+  gap:10px;
+  align-items:end;
+  margin:30px 0
+}
+.console-controls label{
+  grid-column:1/-1;
+  margin:0
+}
+.console-controls .primary{
+  width:auto;
+  margin:0
+}
+.timeline{
+  display:grid;
+  gap:10px
+}
+.event-card{
+  padding:16px;
+  border:1px solid var(--line);
+  border-radius:7px;
+  background:#19201c
+}
+.event-card strong{
+  text-transform:capitalize;
+  font-size:13px
+}
+.event-card small{
+  margin-top:6px;
+  color:#849087
+}
+.ticket-tag{
+  display:inline-block;
+  margin-top:12px;
+  padding:5px 8px;
+  border:1px solid #52653c;
+  border-radius:4px;
+  color:var(--lime);
+  font:10px 'DM Mono',monospace
+}
+.console-foot{
+  margin-top:36px
+}
+.event-card p { font-size: 13px; line-height: 1.55; margin: 7px 0 0; }
+.event-card small { display: block; font: 10px 'DM Mono', monospace; }
+@media (max-width: 760px) {
+  .console { margin-top: 42px; }
+  .console-controls { grid-template-columns: 1fr; }
+  .console-controls .primary { width: 100%; }
+}
