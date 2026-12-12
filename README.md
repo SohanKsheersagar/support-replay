@@ -2,7 +2,7 @@
 
 **Verify what happened across support channels, then use those outcomes to decide whether to ship an agent change.** Support Replay is an independently branded portfolio prototype built around fictional customer conversations and synthetic order data.
 
-The demo includes guided support, typed chat, and a reviewer timeline with carrier and ticket evidence. A simulated back-office dispatch can verify human resolution. See [TICKETS.md](TICKETS.md) for the voice and replay work.
+The demo includes guided support, typed chat, and a reviewer timeline with carrier and ticket evidence. A simulated back-office dispatch can verify human resolution. The voice and playbook release paths are implemented. See [the ticket log](TICKETS.md) and [verification results](docs/VERIFICATION.md) for evidence and the remaining hosted checks.
 
 ## Run locally
 
@@ -55,11 +55,8 @@ There are 20 synthetic golden cases: 10 development and 10 held-out. Each case u
 
 Fixtures live in `fixtures/seed.json`. The deterministic support rules are in `app/support.py`, and SQLite ownership, ticket, and event operations are in `app/store.py`. The conversational model will load the playbook in a later stage.
 
-## Walkthrough script
+## Walkthrough
 
-1. Select Meera Iyer and report order 30641 as missing.
-2. Note the persisted `SR-…` ticket reference in the conversation.
-3. Report the same parcel again and observe that the existing ticket is reused.
-4. Open the reviewer console and review `ticket_created` and `repeat_contact` events.
+Watch the [90-second browser recording](docs/walkthrough.mp4), or follow the [scenario guide](docs/SCENARIOS.md) to run the walkthrough yourself. The recording uses scripted caller inputs, local Kokoro, and a deterministic replay gate. The guide also includes commands for microphone checks, the golden datasets, the recorded audio fixtures, and the hosted walkthrough.
 
-This is the current guided-support walkthrough; the requested 90-second voice and improvement-loop recording will be produced after those stages exist. No live provider cost or latency is measured in this stage.
+See [verification results](docs/VERIFICATION.md) for timing measurements and the hardware used.

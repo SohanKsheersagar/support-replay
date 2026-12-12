@@ -28,7 +28,7 @@ class ReplacementRequest(BaseModel):
 def turn(body: TurnRequest, request: Request, demo_workspace: str | None = Cookie(default=None)):
     session = require_session(body.session_id, demo_workspace)
     limits.require("turn", session["workspace_id"], 40)
-    if providers.live_enabled() and not body.action and not body.use_playbook:
+    if providers.live_enabled() and playbooks.live_allowed(session) and not body.action and not body.use_playbook:
         limits.require("live_chat", request.client.host if request.client else "unknown", 20)
         return providers.live_turn(session, body.text, body.channel, body.order_id, body.fault)
     policy = playbooks.policy(session["skill_version"]) if body.use_playbook and not body.action else None
@@ -48,3 +48,8 @@ def replacement(body: ReplacementRequest, demo_workspace: str | None = Cookie(de
         return cases.back_office(session, body.case_id)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/review/sessions")
+def sessions(demo_workspace: str | None = Cookie(default=None)):
+    return cases.workspace_sessions(demo_workspace) if demo_workspace else []

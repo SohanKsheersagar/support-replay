@@ -17,6 +17,7 @@ export function bindVoice(session, order, transcript) {
     end.disabled = !call;
     ptt.disabled = !call?.ready || !manual.checked || call.fixture;
     fixtureButton.disabled = Boolean(call && (!call.ready || !call.fixture));
+    fixtureButton.textContent = call?.fixture ? "Send chat text as fixture speech" : "Start scripted call";
     ptt.textContent = call?.speaking && manual.checked ? "Finish speaking" : "Start speaking";
   }
 

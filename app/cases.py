@@ -156,3 +156,13 @@ def last_issue(session):
             (session["workspace_id"], session["customer_id"]),
         ).fetchone()
     return row["issue"] if row else None
+
+
+def workspace_sessions(workspace_id):
+    with store.connect() as db:
+        rows = db.execute(
+            """SELECT s.id, c.name, s.skill_version FROM sessions s JOIN customers c ON c.id = s.customer_id
+               WHERE s.workspace_id = ? ORDER BY s.rowid DESC LIMIT 30""",
+            (workspace_id,),
+        )
+        return [dict(row) for row in rows]

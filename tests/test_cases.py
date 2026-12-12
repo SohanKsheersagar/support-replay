@@ -1,3 +1,5 @@
+import sqlite3
+
 from fastapi.testclient import TestClient
 import pytest
 
@@ -48,7 +50,7 @@ def test_voice_follow_up_in_chat_and_verified_human_resolution(client):
     assert tracking["case_id"] != voice["case_id"]
 
 
-def test_carrier_and_ticket_outages_expose_only_verified_information(client):
+def test_carrier_and_ticket_outages_expose_only_verified_information(client, monkeypatch):
     sid = session(client)
     carrier = chat(client, sid, "Track 30641", fault="carrier_timeout")
     assert carrier["outcome"] == "unresolved"
@@ -63,6 +65,14 @@ def test_carrier_and_ticket_outages_expose_only_verified_information(client):
     assert retry["created"] is False
     with store.connect() as db:
         assert db.execute("SELECT count(*) FROM tickets").fetchone()[0] == 1
+
+    def fail_write(*_args):
+        raise sqlite3.OperationalError("database unavailable")
+
+    monkeypatch.setattr(store, "create_ticket", fail_write)
+    uncertain = chat(client, sid, "I'd like to request a refund for my water bottle")
+    assert uncertain["failure"] == "ticket_uncertain"
+    assert "ticket" not in uncertain and "SR-" not in uncertain["answer"]
 
 
 def test_refund_intent_order_disambiguation_and_account_switch(client):

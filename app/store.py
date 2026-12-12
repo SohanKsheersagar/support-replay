@@ -149,7 +149,7 @@ def reset_workspace(session_id):
 def committed_ticket(session, order_id, issue, key):
     with connect() as db:
         return db.execute(
-            """SELECT id FROM tickets WHERE workspace_id = ? AND customer_id = ? AND order_id = ?
+            """SELECT id, status, summary FROM tickets WHERE workspace_id = ? AND customer_id = ? AND order_id = ?
                AND issue_type = ? AND (idempotency_key = ? OR status = 'open')""",
             (session["workspace_id"], session["customer_id"], order_id, issue, key),
         ).fetchone()

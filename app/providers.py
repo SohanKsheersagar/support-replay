@@ -39,7 +39,7 @@ def voice_fixtures():
 
 
 def reasoning_model():
-    return os.getenv("SUPPORT_REPLAY_REASONING_MODEL", "gpt-4.1-mini")
+    return os.getenv("SUPPORT_REPLAY_REASONING_MODEL", "gpt-5.4-mini-2026-03-17")
 
 
 def client():

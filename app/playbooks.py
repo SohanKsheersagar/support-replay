@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent / "playbooks"
@@ -43,7 +44,25 @@ def policy(version):
 
 def active(db, workspace_id):
     row = db.execute(
-        "SELECT version FROM releases WHERE workspace_id=? AND rolled_back=0 ORDER BY id DESC LIMIT 1",
-        (workspace_id,),
+        """SELECT r.version FROM releases r WHERE r.workspace_id=? AND r.rolled_back=0
+           AND (?=0 OR EXISTS(SELECT 1 FROM candidates c WHERE c.workspace_id=r.workspace_id
+             AND c.version=r.version AND c.status='approved'
+             AND json_extract(c.report, '$.mode')='live model with synthetic tools'))
+           ORDER BY r.id DESC LIMIT 1""",
+        (workspace_id, bool(os.getenv("OPENAI_API_KEY"))),
     ).fetchone()
     return row["version"] if row else BASELINE
+
+
+def live_allowed(session):
+    if session["skill_version"] == BASELINE:
+        return True
+    from app import store
+
+    with store.connect() as db:
+        approved = db.execute(
+            """SELECT 1 FROM candidates WHERE workspace_id=? AND version=? AND status='approved'
+               AND json_extract(report, '$.mode')='live model with synthetic tools'""",
+            (session["workspace_id"], session["skill_version"]),
+        ).fetchone()
+    return bool(approved)

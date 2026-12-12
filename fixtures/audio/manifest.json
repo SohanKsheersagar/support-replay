@@ -1,0 +1,30 @@
+[
+  {
+    "id": "interruption",
+    "customer": "meera",
+    "clips": [
+      {"file": "interrupt-first.wav", "expected_transcript": "Where is my water bottle?"},
+      {"file": "interrupt-second.wav", "expected_transcript": "Actually, track the kitchen appliance."}
+    ],
+    "interrupt_after_first_audio_ms": 180,
+    "expected_order_id": "30641",
+    "expected_outcome": "resolved",
+    "pass": "Playback stops when the second utterance starts. The final reply uses the corrected order and old audio does not resume."
+  },
+  {
+    "id": "spoken-id",
+    "customer": "priya",
+    "clips": [{"file": "spoken-id.wav", "expected_transcript": "Please track order one zero four two one."}],
+    "expected_order_id": "10421",
+    "expected_outcome": "resolved",
+    "pass": "The transcript includes the spoken order ID and the authorized shoes order returns its confirmed window."
+  },
+  {
+    "id": "background-noise",
+    "customer": "arjun",
+    "clips": [{"file": "background-noise.wav", "expected_transcript": "Where are my headphones?"}],
+    "expected_order_id": "20531",
+    "expected_outcome": "resolved",
+    "pass": "The transcript preserves headphones as the order cue, and the reply explains the delay without promising an ETA."
+  }
+]

@@ -1,7 +1,7 @@
 const sessionInput = document.getElementById("session-id");
 const timeline = document.getElementById("timeline");
 const outcomes = document.getElementById("outcomes");
-sessionInput.value = localStorage.getItem("supportReplaySession") || "";
+
 
 function element(tag, text, className = "") {
   const node = document.createElement(tag);
@@ -19,6 +19,19 @@ async function request(path, body) {
   return data;
 }
 
+function evidenceText(event) {
+  const detail = event.detail;
+  if (event.kind === "browser_timing") {
+    return `${detail.name.replaceAll("_", " ")}: ${detail.ms} ms · ${detail.fixture ? "fixture" : "live"}`;
+  }
+  if (event.kind === "turn_timing") {
+    return ["transcription_ms", "model_first_ms", "tool_ms", "first_tts_ms"]
+      .filter((key) => Number.isFinite(detail[key]))
+      .map((key) => `${key.replace(/_ms$/, "").replaceAll("_", " ")}: ${detail[key]} ms`).join(" · ");
+  }
+  return detail.answer || detail.text || (detail.previous_channel ? `Follow-up from ${detail.previous_channel}` : "");
+}
+
 function showEvidence(events) {
   timeline.replaceChildren();
   if (!events.length) timeline.append(element("p", "No support activity yet.", "empty"));
@@ -29,7 +42,7 @@ function showEvidence(events) {
     card.append(
       element("strong", event.kind.replaceAll("_", " ")),
       element("small", `${event.channel} · ${event.actor} · ${event.skill_version} · ${new Date(event.timestamp).toLocaleString()}`),
-      element("p", detail.answer || detail.text || (detail.previous_channel ? `Follow-up from ${detail.previous_channel}` : "")),
+      element("p", evidenceText(event)),
     );
     if (detail.ticket || detail.reference) card.append(element("span", detail.ticket?.id || detail.reference, "ticket-tag"));
     if (detail.tools?.length) {
@@ -95,4 +108,18 @@ async function load() {
 }
 
 document.getElementById("load-history").addEventListener("click", load);
-document.addEventListener("DOMContentLoaded", load);
+sessionInput.addEventListener("change", load);
+document.addEventListener("DOMContentLoaded", async () => {
+  try {
+    const sessions = await request("/api/review/sessions");
+    if (!sessions.length) return;
+    sessionInput.replaceChildren(...sessions.map((session) => new Option(
+      `${session.name} · ${session.skill_version} · ${session.id.slice(0, 8)}`, session.id,
+    )));
+    const last = localStorage.getItem("supportReplaySession");
+    if (sessions.some((session) => session.id === last)) sessionInput.value = last;
+    await load();
+  } catch (error) {
+    timeline.textContent = error.message;
+  }
+});

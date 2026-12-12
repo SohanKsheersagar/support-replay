@@ -2,6 +2,7 @@
 
 import difflib
 import json
+import re
 import uuid
 from functools import partial
 
@@ -116,10 +117,12 @@ def compare(workspace_id, candidate_id, fixture_failure=False):
             raise RuntimeError("Live model replay is unavailable. Reconnect the configured provider and retry.")
         baseline = evaluate(corpus, candidate["base"], live)
         revision = evaluate(corpus, candidate["version"], live)
-        target = "dispute-cross-channel"
-        fixes_target = any(row["id"] == target and not row["passed"] for row in baseline) and any(
-            row["id"] == target and row["passed"] for row in revision
-        )
+        trigger = normalize(candidate["evidence"]["customer"]["detail"]["text"])
+        targets = {case["id"] for case in corpus if case["category"] == "dispute"
+                   and all(normalize(step.get("text", "")) != trigger for step in case["steps"])}
+        missed = {row["id"] for row in baseline if not row["passed"]}
+        fixed = {row["id"] for row in revision if row["passed"]}
+        fixes_target = bool(targets & missed & fixed)
         passed = fixes_target and all(row["passed"] for row in revision)
         report = {"mode": "live model with synthetic tools" if live else "deterministic fixture",
                   "model": providers.reasoning_model() if live else "fixture-parser", "fixes_target": fixes_target,
@@ -167,3 +170,7 @@ def rollback(workspace_id):
             (workspace_id,),
         )
         return playbooks.active(db, workspace_id)
+
+
+def normalize(text):
+    return " ".join(re.findall(r"\w+", text.casefold()))

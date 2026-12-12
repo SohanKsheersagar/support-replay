@@ -82,3 +82,21 @@ def test_outages_preserve_failure_analysis_and_allow_retry(console):
     assert start(console)["skill_version"] == "baseline-1"
     assert console.post("/api/replay", json=payload).status_code == 202
     assert console.get("/api/candidates", params=selections).json()[0]["status"] == "passed"
+
+
+def test_fixture_approval_is_not_promoted_when_live_key_is_added(console, monkeypatch):
+    initial = start(console)
+    selections = {"session_id": initial["session_id"]}
+    dispute(console, initial)
+    candidate = console.post("/api/analysis", json=selections).json()["candidate"]
+    payload = {**selections, "candidate_id": candidate["id"]}
+    console.post("/api/replay", json=payload)
+    assert console.post("/api/approve", json=payload).json()["active"] == "dispute-1"
+    fixture_session = start(console)
+    assert fixture_session["skill_version"] == "dispute-1"
+
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-key")
+    assert start(console)["skill_version"] == "baseline-1"
+    from app import cases, playbooks
+
+    assert not playbooks.live_allowed(cases.identity(fixture_session["session_id"]))

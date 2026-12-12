@@ -8,7 +8,7 @@ from time import perf_counter
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 
-from app import limits, providers, transcription
+from app import limits, playbooks, providers, transcription
 from app.access import require_session
 from app.voice_turn import answer, measure, record
 
@@ -69,7 +69,10 @@ class Call:
                     await transcription.audio(upstream, pcm)
                 continue
             try:
-                message = json.loads(frame.get("text") or "{}")
+                raw = frame.get("text") or "{}"
+                if len(raw) > 4096:
+                    raise ValueError
+                message = json.loads(raw)
                 if not isinstance(message, dict):
                     raise ValueError
             except ValueError:
@@ -157,7 +160,8 @@ async def voice(browser: WebSocket, session_id: str):
         return
     await browser.accept()
     workspace = session["workspace_id"]
-    if (not fixture and not providers.live_enabled()) or workspace in active_workspaces or len(active_workspaces) >= 4:
+    live_ready = providers.live_enabled() and await asyncio.to_thread(playbooks.live_allowed, session)
+    if (not fixture and not live_ready) or workspace in active_workspaces or len(active_workspaces) >= 4:
         await browser.send_json({"type": "unavailable", "reason": "Voice is unavailable. Use chat or guided support."})
         await browser.close()
         return

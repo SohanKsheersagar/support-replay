@@ -11,7 +11,7 @@ from app.access import require_session
 
 @asynccontextmanager
 async def lifespan(_app):
-    if providers.live_enabled():
+    if providers.live_enabled() or providers.voice_fixtures():
         try:
             await asyncio.wait_for(asyncio.to_thread(speech.warm), 20)
         except Exception:

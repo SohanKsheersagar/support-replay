@@ -38,14 +38,33 @@ export class VoiceSession {
       this.capture.port.onmessage = ({data}) => this.frame(data);
       this.context.createMediaStreamSource(this.mic).connect(this.capture);
     }
+    this.connect();
+  }
+
+  connect() {
     const url = new URL(`/ws/voice/${encodeURIComponent(this.session)}`, window.location.href);
     url.protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     if (this.fixture) url.searchParams.set("fixture", "1");
     this.socket = new WebSocket(url);
     this.socket.binaryType = "arraybuffer";
     this.socket.onmessage = ({data}) => this.receive(data);
-    this.socket.onerror = () => this.close("Connection lost. Restart the call or continue in chat.");
-    this.socket.onclose = () => this.close("Call ended. Restart the call or continue in chat.");
+    this.socket.onclose = () => {
+      if (this.closed) return;
+      if (this.fixture || this.retried) {
+        this.close("Connection lost. Restart the call or continue in chat.");
+        return;
+      }
+      this.retried = true;
+      this.ready = this.speaking = false;
+      this.turn = null;
+      this.loud = this.silence = 0;
+      this.preRoll = [];
+      this.playback.reset();
+      this.state("Reconnecting…");
+      setTimeout(() => {
+        if (!this.closed) this.connect();
+      }, 350);
+    };
   }
 
   send(data) {

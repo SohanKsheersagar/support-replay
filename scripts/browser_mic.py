@@ -1,0 +1,55 @@
+"""Exercise microphone permission, genuine PCM capture, and partial transcript display."""
+
+import argparse
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+from scripts.browser_demo import visit_customer
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base", default="http://127.0.0.1:8014")
+    parser.add_argument("--chromium")
+    args = parser.parse_args()
+    fixture = Path(__file__).resolve().parents[1] / "fixtures" / "audio" / "spoken-id.wav"
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=args.chromium, args=[
+            "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+            f"--use-file-for-fake-audio-capture={fixture}", "--autoplay-policy=no-user-gesture-required",
+        ])
+        allowed = browser.new_context()
+        page = allowed.new_page()
+        history = []
+        page.add_init_script("""document.addEventListener('DOMContentLoaded', () => {
+            window.voiceStates = [];
+            new MutationObserver(() => window.voiceStates.push(document.querySelector('#voice-state').textContent))
+                .observe(document.querySelector('#voice-state'), {childList: true, subtree: true});
+        });""")
+        page.on("pageerror", lambda error: history.append(str(error)))
+        visit_customer(page, args.base, "Priya Shah")
+        page.get_by_role("button", name="Talk to support").click()
+        expect(page.locator("#messages")).to_contain_text("Please track order one zero four two one.", timeout=20000)
+        expect(page.locator("#messages")).to_contain_text("4–7 p.m.")
+        expect(page.locator("#voice-state")).to_have_text("Speaking", timeout=15000)
+        assert any("Transcribing… Please track order" in state for state in page.evaluate("window.voiceStates"))
+        assert not history, history
+        page.get_by_role("button", name="End call").click()
+        allowed.close()
+
+        denied = browser.new_context()
+        denied.add_init_script("""navigator.mediaDevices.getUserMedia = () =>
+            Promise.reject(new DOMException('Fixture microphone permission denied', 'NotAllowedError'));""")
+        page = denied.new_page()
+        visit_customer(page, args.base, "Priya Shah", "10421")
+        page.get_by_role("button", name="Talk to support").click()
+        expect(page.locator("#voice-state")).to_contain_text("Microphone access was denied")
+        page.get_by_role("button", name="Check order status").click()
+        expect(page.locator("#messages")).to_contain_text("4–7 p.m.")
+        browser.close()
+    print("PASS browser microphone PCM, partial transcript and denied-permission recovery (mocked STT and reasoning)")
+
+
+if __name__ == "__main__":
+    main()

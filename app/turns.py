@@ -1,5 +1,7 @@
 """Shared guided, chat, voice and replay turn handler."""
 
+import sqlite3
+
 from app import cases, intent, store, support
 
 FAULTS = ("carrier_timeout", "ticket_write", "ticket_response_lost", "reasoning_unavailable")
@@ -62,14 +64,22 @@ def handoff(session, order, action, fault):
         return {"answer": "Support hasn’t received a ticket yet. Please retry this action.",
                 "failure": "ticket_write", "tools": [lookup, tool("create_support_ticket", order_id,
                                                                   issue=action, error="ticket_write")]}
-    result = support.handoff(session["id"], order_id, action)
-    if fault == "ticket_response_lost":
+    try:
+        result = support.handoff(session["id"], order_id, action)
+        if fault == "ticket_response_lost":
+            raise TimeoutError("Demo ticket confirmation lost")
+    except (sqlite3.Error, TimeoutError):
         key = support.operation_key(session["id"], order_id, action)
-        committed = store.committed_ticket(session, order_id, action, key)
+        try:
+            committed = store.committed_ticket(session, order_id, action, key)
+        except sqlite3.Error:
+            committed = None
         if not committed:
             return {"answer": "I can’t confirm that support received the ticket. Try again to check.",
                     "failure": "ticket_uncertain", "tools": [lookup, tool("create_support_ticket", order_id,
-                                                                          issue=action, error="response_lost")]}
-        result["ticket_recovery"] = "recovered_persisted_ticket"
+                                                                          issue=action, error="write_unconfirmed")]}
+        result = {"answer": f"The support team has your request. Your reference is {committed['id']}.",
+                  "ticket": dict(committed), "created": False, "outcome": "handed_off",
+                  "ticket_recovery": "recovered_persisted_ticket"}
     result["tools"] = [lookup, tool("create_support_ticket", order_id, issue=action, result=result["ticket"])]
     return result
