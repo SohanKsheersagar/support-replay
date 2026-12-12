@@ -48,11 +48,14 @@ async function renderCandidates(sessionId) {
         card.append(actionButton("Run replay", "/api/replay", {candidate_id: candidate.id}));
         card.append(actionButton("Simulate replay outage", "/api/replay", {candidate_id: candidate.id, fail_replay: true}));
       }
+      if (candidate.status === "analysis_failed") {
+        card.append(actionButton("Retry analysis", "/api/analysis", {}));
+      }
       if (candidate.status === "passed") {
         card.append(actionButton("Approve for new sessions", "/api/approve", {candidate_id: candidate.id}));
       }
-      if (candidate.status === "pending") {
-        card.append(actionButton("Retry pending replay", "/api/replay", {candidate_id: candidate.id}));
+      if (["pending", "drafting"].includes(candidate.status)) {
+        if (candidate.status === "pending") card.append(actionButton("Retry pending replay", "/api/replay", {candidate_id: candidate.id}));
         setTimeout(() => renderCandidates(sessionId), 800);
       }
       candidateList.append(card);

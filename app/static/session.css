@@ -107,3 +107,8 @@
 #chat .primary { width: auto; margin-top: 8px; }
 details { color: var(--muted); margin-top: 12px; font-size: 13px; }
 details label { margin-top: 8px !important; }
+
+.voice-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 15px 0; }
+.voice-controls p { flex-basis: 100%; margin: 4px 0; color: var(--muted); font-size: 13px; }
+
+button:disabled { cursor: default; opacity: 0.65; }

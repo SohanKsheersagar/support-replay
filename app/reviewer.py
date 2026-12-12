@@ -1,9 +1,9 @@
 from typing import Literal
 
-from fastapi import APIRouter, Cookie, HTTPException
+from fastapi import APIRouter, Cookie, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from app import cases, playbooks, turns
+from app import cases, limits, playbooks, providers, turns
 from app.access import require_session
 
 router = APIRouter(prefix="/api")
@@ -25,8 +25,12 @@ class ReplacementRequest(BaseModel):
 
 
 @router.post("/turn")
-def turn(body: TurnRequest, demo_workspace: str | None = Cookie(default=None)):
+def turn(body: TurnRequest, request: Request, demo_workspace: str | None = Cookie(default=None)):
     session = require_session(body.session_id, demo_workspace)
+    limits.require("turn", session["workspace_id"], 40)
+    if providers.live_enabled() and not body.action and not body.use_playbook:
+        limits.require("live_chat", request.client.host if request.client else "unknown", 20)
+        return providers.live_turn(session, body.text, body.channel, body.order_id, body.fault)
     policy = playbooks.policy(session["skill_version"]) if body.use_playbook and not body.action else None
     return turns.run(body.session_id, body.text, body.channel, action=body.action,
                      order_id=body.order_id, fault=body.fault, playbook_policy=policy)

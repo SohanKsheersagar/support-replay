@@ -30,7 +30,7 @@ def initialize(reset=False):
 
     with connect() as db:
         if reset:
-            db.executescript("DROP TABLE IF EXISTS candidates; DROP TABLE IF EXISTS releases; DROP TABLE IF EXISTS case_events; DROP TABLE IF EXISTS cases; DROP TABLE IF EXISTS events; DROP TABLE IF EXISTS tickets; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS orders; DROP TABLE IF EXISTS customers;")
+            db.executescript("DROP TABLE IF EXISTS candidate_drafts; DROP TABLE IF EXISTS candidates; DROP TABLE IF EXISTS releases; DROP TABLE IF EXISTS case_events; DROP TABLE IF EXISTS cases; DROP TABLE IF EXISTS events; DROP TABLE IF EXISTS tickets; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS orders; DROP TABLE IF EXISTS customers;")
         db.executescript("""
             CREATE TABLE IF NOT EXISTS customers(id TEXT PRIMARY KEY, name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, customer_id TEXT NOT NULL REFERENCES customers(id), item TEXT NOT NULL, status TEXT NOT NULL, last_event TEXT NOT NULL, updated_at TEXT NOT NULL, eta TEXT);
@@ -141,6 +141,7 @@ def reset_workspace(session_id):
         db.execute("DELETE FROM cases WHERE workspace_id=?", (workspace_id,))
         db.execute("DELETE FROM events WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id=?)", (workspace_id,))
         db.execute("DELETE FROM tickets WHERE workspace_id=?", (workspace_id,))
+        db.execute("DELETE FROM candidate_drafts WHERE version IN (SELECT version FROM candidates WHERE workspace_id=?)", (workspace_id,))
         db.execute("DELETE FROM candidates WHERE workspace_id=?", (workspace_id,))
         db.execute("DELETE FROM releases WHERE workspace_id=?", (workspace_id,))
 

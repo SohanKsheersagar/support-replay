@@ -6,7 +6,7 @@
   <title>Support Replay</title>
   <link rel="stylesheet" href="/static/styles.css">
   <link rel="stylesheet" href="/static/session.css">
-  <script defer src="/static/app.js"></script>
+  <script type="module" src="/static/app.js"></script>
 </head>
 <body>
   <header class="topbar">
@@ -36,6 +36,14 @@
           <button id="switch" class="quiet">Switch customer</button>
         </div>
       </div>
+      <div class="voice-controls">
+        <button id="voice-start" class="quiet">Talk to support</button>
+        <button id="voice-end" class="quiet" disabled>End call</button>
+        <label class="checkbox"><input id="use-ptt" type="checkbox"> Use push-to-talk</label>
+        <button id="ptt" class="quiet" disabled>Start speaking</button>
+        <button id="fixture-voice" class="quiet hidden">Send chat text as fixture speech</button>
+        <p id="voice-state" role="status"></p>
+      </div>
       <div class="session-body">
         <aside>
           <label for="order">Select an order</label>
@@ -52,6 +60,7 @@
               <option value="ticket_write">Ticket write fails</option>
               <option value="ticket_response_lost">Ticket response lost</option>
               <option value="reasoning_unavailable">Reasoning unavailable</option>
+              <option value="tts_unavailable">Fixture synthesis unavailable</option>
             </select>
           </details>
         </aside>

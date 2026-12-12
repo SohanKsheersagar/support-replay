@@ -5,7 +5,7 @@ import json
 import uuid
 from functools import partial
 
-from app import cases, playbooks, replay, store, turns
+from app import cases, patch_worker, playbooks, providers, replay, store, turns
 
 
 def diagnose(session):
@@ -17,7 +17,7 @@ def diagnose(session):
             continue
         if event["kind"] == "customer":
             customer = event
-        if event["kind"] == "reply" and event["detail"].get("failure"):
+        if event["kind"] in {"reply", "provider_failure"} and event["detail"].get("failure"):
             reason = event["detail"]["failure"]
             evidence = {"reason": reason, "customer": customer, "reply": event}
             if reason == "missed_handoff":
@@ -31,13 +31,31 @@ def propose(session, fixture=None):
         return {"candidate": None, "diagnosis": evidence}
     version = "overbroad-1" if fixture == "overbroad" else "dispute-1"
     candidate_id = uuid.uuid4().hex
+    pending = providers.live_enabled() and not fixture
+    if pending:
+        version = f"draft-{candidate_id}"
     with store.connect() as db:
         db.execute(
-            "INSERT INTO candidates VALUES (?, ?, ?, ?, ?, 'proposed', ?, NULL)",
+            "INSERT INTO candidates VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
             (candidate_id, session["workspace_id"], session["id"], session["skill_version"], version,
-             json.dumps(evidence)),
+             "drafting" if pending else "proposed", json.dumps(evidence)),
         )
     return {"candidate": find(session["workspace_id"], candidate_id), "diagnosis": evidence}
+
+
+def generate(workspace_id, candidate_id):
+    candidate = find(workspace_id, candidate_id)
+    try:
+        draft = patch_worker.draft(candidate["base"], candidate["evidence"])
+    except Exception:
+        with store.connect() as db:
+            db.execute("UPDATE candidates SET status='analysis_failed' WHERE id=? AND status='drafting'", (candidate_id,))
+        return
+    with store.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        cursor = db.execute("UPDATE candidates SET status='proposed' WHERE id=? AND status='drafting'", (candidate_id,))
+        if cursor.rowcount:
+            db.execute("INSERT INTO candidate_drafts VALUES (?, ?)", (candidate["version"], draft))
 
 
 def find(workspace_id, candidate_id):
@@ -49,7 +67,8 @@ def find(workspace_id, candidate_id):
     candidate["report"] = json.loads(candidate["report"]) if candidate["report"] else None
     candidate["evidence"] = json.loads(candidate["evidence"])
     base, version = candidate["base"], candidate["version"]
-    candidate["diff"] = "".join(difflib.unified_diff(playbooks.load(base).splitlines(keepends=True),
+    candidate["diff"] = "" if row["status"] in {"drafting", "analysis_failed"} else "".join(
+        difflib.unified_diff(playbooks.load(base).splitlines(keepends=True),
                                                        playbooks.load(version).splitlines(keepends=True),
                                                        fromfile=base, tofile=version))
     candidate["expected_change"] = "Route a reported delivery dispute to a person while preserving routine tracking."
@@ -92,14 +111,18 @@ def compare(workspace_id, candidate_id, fixture_failure=False):
         if fixture_failure:
             raise RuntimeError("Demo fixture: replay unavailable")
         corpus = replay.load("development")
-        baseline = [replay.run(row, partial(turns.run, playbook_policy=playbooks.policy(candidate["base"]))) for row in corpus]
-        revision = [replay.run(row, partial(turns.run, playbook_policy=playbooks.policy(candidate["version"]))) for row in corpus]
+        live = providers.live_enabled() and candidate["version"] != "overbroad-1"
+        if candidate["version"].startswith("draft-") and not live:
+            raise RuntimeError("Live model replay is unavailable. Reconnect the configured provider and retry.")
+        baseline = evaluate(corpus, candidate["base"], live)
+        revision = evaluate(corpus, candidate["version"], live)
         target = "dispute-cross-channel"
         fixes_target = any(row["id"] == target and not row["passed"] for row in baseline) and any(
             row["id"] == target and row["passed"] for row in revision
         )
         passed = fixes_target and all(row["passed"] for row in revision)
-        report = {"mode": "deterministic fixture", "model": "fixture-parser", "fixes_target": fixes_target,
+        report = {"mode": "live model with synthetic tools" if live else "deterministic fixture",
+                  "model": providers.reasoning_model() if live else "fixture-parser", "fixes_target": fixes_target,
                   "base_version": candidate["base"], "candidate_version": candidate["version"],
                   "baseline": score(baseline), "revision": score(revision)}
         status = "passed" if passed else "rejected"
@@ -110,6 +133,17 @@ def compare(workspace_id, candidate_id, fixture_failure=False):
                    (status, json.dumps(report), candidate_id, workspace_id))
 
 
+def evaluate(corpus, version, live):
+    decision = partial(turns.run, playbook_policy=playbooks.policy(version))
+    if live:
+        text = playbooks.load(version)
+
+        def decision(session_id, message, channel, **settings):
+            return providers.live_turn(cases.identity(session_id), message, channel, version=version,
+                                       draft_text=text, **settings)
+    return [replay.run(row, decision) for row in corpus]
+
+
 def approve(workspace_id, candidate_id):
     with store.connect() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -117,6 +151,8 @@ def approve(workspace_id, candidate_id):
                          (workspace_id, candidate_id)).fetchone()
         if not row or playbooks.active(db, workspace_id) != row["base"]:
             raise ValueError("Approval requires a passing replay against the active playbook")
+        if providers.live_enabled() and json.loads(row["report"])["mode"] != "live model with synthetic tools":
+            raise ValueError("Live voice approval requires a passing live model replay")
         db.execute("INSERT INTO releases(workspace_id, version) VALUES (?, ?)", (workspace_id, row["version"]))
         db.execute("UPDATE candidates SET status='approved' WHERE id=?", (candidate_id,))
         return row["version"]

@@ -1,17 +1,31 @@
+import asyncio
+from contextlib import asynccontextmanager
 from pathlib import Path
 import uuid
 from fastapi import Cookie, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from app import cases, release_routes, reviewer, store, support
+from app import cases, limits, providers, release_routes, reviewer, speech, store, support, voice
 from app.access import require_session
 
-app = FastAPI(title="Support Replay", description="Synthetic support outcome verification demo")
+@asynccontextmanager
+async def lifespan(_app):
+    if providers.live_enabled():
+        try:
+            await asyncio.wait_for(asyncio.to_thread(speech.warm), 20)
+        except Exception:
+            # Calls still return text if the local synthesizer is unavailable.
+            pass
+    yield
+
+
+app = FastAPI(title="Support Replay", description="Synthetic support outcome verification demo", lifespan=lifespan)
 ROOT = Path(__file__).resolve().parent
 store.initialize()
 app.include_router(reviewer.router)
 app.include_router(release_routes.router)
+app.include_router(voice.router)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 
@@ -50,7 +64,8 @@ def new_session(body: SessionRequest, response: Response, request: Request, demo
     except ValueError as exc:
         raise HTTPException(404, str(exc)) from exc
     response.set_cookie("demo_workspace", workspace_id, httponly=True, samesite="lax", secure=request.url.scheme == "https")
-    return {"session_id": session_id, "customer_id": body.customer_id, "skill_version": cases.identity(session_id)["skill_version"], "mode": "Guided support · deterministic fixtures"}
+    return {"session_id": session_id, "customer_id": body.customer_id, "skill_version": cases.identity(session_id)["skill_version"], "voice_available": providers.live_enabled(), "voice_fixtures": providers.voice_fixtures(),
+            "mode": "Live providers" if providers.live_enabled() else "Guided support · deterministic fixtures"}
 
 
 @app.get("/api/orders")
@@ -76,7 +91,8 @@ def check_tracking(request: ActionRequest, demo_workspace: str | None = Cookie(d
 
 @app.post("/api/missing-delivery")
 def report_missing(request: ActionRequest, demo_workspace: str | None = Cookie(default=None)):
-    require_session(request.session_id, demo_workspace)
+    session = require_session(request.session_id, demo_workspace)
+    limits.require("turn", session["workspace_id"], 40)
     try:
         return support.missing_delivery(request.session_id, request.order_id)
     except ValueError as exc:

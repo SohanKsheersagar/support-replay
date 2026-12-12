@@ -1,0 +1,192 @@
+"""Browser WebSocket for transcribing speech and streaming local reply audio."""
+
+import asyncio
+import json
+from collections import deque
+from contextlib import suppress
+from time import perf_counter
+
+from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+
+from app import limits, providers, transcription
+from app.access import require_session
+from app.voice_turn import answer, measure, record
+
+router = APIRouter()
+active_workspaces = set()
+MAX_CALL_SECONDS = 180
+MAX_FRAME_BYTES = 4800
+
+
+class Call:
+    def __init__(self, browser, session, fixture):
+        self.browser = browser
+        self.session = session
+        self.fixture = fixture
+        self.generation = 0
+        self.commits = deque()
+        self.items = {}
+        self.worker = None
+        self.deadline = None
+        self.sent_bytes = 0
+        self.turns = 0
+        self.order_id = None
+
+    async def send(self, kind, **details):
+        await self.browser.send_json({"type": kind, **details})
+
+    async def start_turn(self, order_id):
+        self.generation += 1
+        self.order_id = order_id
+        if self.worker:
+            self.worker.cancel()
+        self.stop_deadline()
+        await self.send("listening", turn=self.generation)
+
+    def stop_deadline(self):
+        if self.deadline:
+            self.deadline.cancel()
+            self.deadline = None
+
+    async def wait_for_transcript(self, turn):
+        await asyncio.sleep(10)
+        if turn == self.generation:
+            await asyncio.to_thread(record, self.session, "provider_failure", {"failure": "transcription_timeout"})
+            await self.send("unavailable", reason="Transcription timed out. Continue in chat or retry the call.")
+
+    async def read_browser(self, upstream=None):
+        while True:
+            frame = await self.browser.receive()
+            if frame["type"] == "websocket.disconnect":
+                return
+            pcm = frame.get("bytes")
+            if pcm is not None:
+                self.sent_bytes += len(pcm)
+                if len(pcm) > MAX_FRAME_BYTES or len(pcm) % 2 or self.sent_bytes > MAX_CALL_SECONDS * 48000:
+                    await self.browser.close(code=1009)
+                    return
+                if upstream:
+                    await transcription.audio(upstream, pcm)
+                continue
+            try:
+                message = json.loads(frame.get("text") or "{}")
+                if not isinstance(message, dict):
+                    raise ValueError
+            except ValueError:
+                await self.browser.close(code=1003)
+                return
+            kind = message.get("type")
+            if kind == "end":
+                await self.send("ended")
+                return
+            if kind == "start":
+                selected = message.get("order_id")
+                await self.start_turn(selected if isinstance(selected, str) and selected.isdecimal() and len(selected) == 5 else None)
+            elif kind == "commit" and self.generation > 0:
+                self.turns += 1
+                if self.turns > 30:
+                    await self.send("unavailable", reason="Demo call limit reached. Start a new call or use chat.")
+                    return
+                committed = (self.generation, self.order_id, perf_counter())
+                await self.send("transcribing", turn=self.generation)
+                if upstream:
+                    self.commits.append(committed)
+                    self.stop_deadline()
+                    self.deadline = asyncio.create_task(self.wait_for_transcript(self.generation))
+                    await transcription.commit(upstream)
+                elif self.fixture and isinstance(message.get("fixture_text"), str):
+                    await self.submit(message["fixture_text"], committed, message.get("fault"))
+            elif kind == "measurement":
+                await asyncio.to_thread(measure, self.session, message, self.fixture)
+
+    async def read_provider(self, upstream):
+        async for raw in upstream:
+            event = json.loads(raw)
+            kind = event.get("type", "")
+            item_id = event.get("item_id")
+            if kind == "session.updated":
+                await self.send("ready", mode="OpenAI transcription · Kokoro TTS")
+            elif kind == "input_audio_buffer.committed" and self.commits:
+                self.items[item_id] = self.commits.popleft()
+            elif kind.endswith(".delta") and item_id in self.items and self.items[item_id][0] == self.generation:
+                await self.send("partial", turn=self.generation, text=event.get("delta", ""))
+            elif kind.endswith(".completed") and item_id in self.items:
+                await self.submit(event.get("transcript", ""), self.items.pop(item_id))
+            elif kind == "error" or kind.endswith(".failed"):
+                await asyncio.to_thread(record, self.session, "provider_failure", {"failure": "transcription_unavailable"})
+                await self.send("unavailable", reason="Transcription is unavailable. Continue this session in chat.")
+                return
+        await self.send("unavailable", reason="The transcription connection closed. Retry or continue in chat.")
+
+    async def submit(self, text, committed, fault=None):
+        turn, order_id, started = committed
+        if turn != self.generation:
+            return
+        self.stop_deadline()
+        text = text.strip()[:1000]
+        if not text:
+            await self.send("ready", mode="No speech recognized. Try push-to-talk.")
+            return
+        await self.send("transcript", turn=turn, text=text)
+        self.worker = asyncio.create_task(answer(self, turn, order_id, text, started, fault))
+
+    async def live(self):
+        async with transcription.connect() as upstream:
+            tasks = [asyncio.create_task(self.read_browser(upstream)), asyncio.create_task(self.read_provider(upstream))]
+            try:
+                done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    task.result()
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+
+
+@router.websocket("/ws/voice/{session_id}")
+async def voice(browser: WebSocket, session_id: str):
+    fixture = providers.voice_fixtures() and browser.query_params.get("fixture") == "1"
+    origin = browser.headers.get("origin")
+    if origin and origin.split("://", 1)[-1].lower() != browser.headers.get("host", "").lower():
+        await browser.close(code=1008)
+        return
+    try:
+        session = await asyncio.to_thread(require_session, session_id, browser.cookies.get("demo_workspace"))
+    except HTTPException:
+        await browser.close(code=1008)
+        return
+    await browser.accept()
+    workspace = session["workspace_id"]
+    if (not fixture and not providers.live_enabled()) or workspace in active_workspaces or len(active_workspaces) >= 4:
+        await browser.send_json({"type": "unavailable", "reason": "Voice is unavailable. Use chat or guided support."})
+        await browser.close()
+        return
+    if not fixture:
+        try:
+            limits.require("live_voice", browser.client.host if browser.client else "unknown", 5)
+        except HTTPException:
+            await browser.send_json({"type": "unavailable", "reason": "Demo call limit reached. Continue in chat."})
+            await browser.close()
+            return
+    active_workspaces.add(workspace)
+    call = Call(browser, session, fixture)
+    try:
+        async with asyncio.timeout(MAX_CALL_SECONDS):
+            if fixture:
+                await call.send("ready", mode="Deterministic voice fixture")
+                await call.read_browser()
+            else:
+                await call.live()
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        with suppress(RuntimeError, WebSocketDisconnect):
+            await call.send("unavailable", reason="Voice disconnected. Continue in chat or retry the call.")
+    finally:
+        active_workspaces.discard(workspace)
+        call.stop_deadline()
+        if call.worker:
+            call.worker.cancel()
+            await asyncio.gather(call.worker, return_exceptions=True)
+        with suppress(RuntimeError):
+            await browser.close()

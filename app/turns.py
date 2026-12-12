@@ -6,10 +6,10 @@ FAULTS = ("carrier_timeout", "ticket_write", "ticket_response_lost", "reasoning_
 ACTIONS = ("tracking", "missing_delivery", "refund")
 
 
-def run(session_id, text, channel, *, action=None, order_id=None, fault=None, timestamp=None, actor="guided", playbook_policy=None):
+def run(session_id, text, channel, *, action=None, order_id=None, fault=None, timestamp=None, actor="guided", playbook_policy=None, interpret=True):
     session = cases.identity(session_id)
     timestamp = timestamp or cases.now()
-    if not action and fault != "reasoning_unavailable":
+    if interpret and not action and fault != "reasoning_unavailable":
         action, order_id = intent.route(text, store.orders_for(session_id), order_id, cases.last_issue(session))
     order = store.order_for(session_id, order_id) if order_id else None
     missed_handoff = False

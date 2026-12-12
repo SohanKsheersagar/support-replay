@@ -21,11 +21,15 @@ class CandidateRequest(BaseModel):
 
 
 @router.post("/analysis")
-def analyze(body: AnalysisRequest, demo_workspace: str | None = Cookie(default=None)):
+def analyze(body: AnalysisRequest, tasks: BackgroundTasks, demo_workspace: str | None = Cookie(default=None)):
     session = require_session(body.session_id, demo_workspace)
     if body.fixture == "unavailable":
         return {"status": "failed", "error": "Demo fixture: analysis unavailable. Retry from this session."}
-    return {"status": "finished", **improvement.propose(session, body.fixture)}
+    result = improvement.propose(session, body.fixture)
+    candidate = result["candidate"]
+    if candidate and candidate["status"] == "drafting":
+        tasks.add_task(improvement.generate, session["workspace_id"], candidate["id"])
+    return {"status": "finished", **result}
 
 
 @router.get("/candidates")

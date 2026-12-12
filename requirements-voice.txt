@@ -1,0 +1,4 @@
+-r requirements.txt
+openai>=2,<3
+websockets>=15,<17
+kokoro>=0.9.4,<1

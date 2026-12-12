@@ -1,7 +1,10 @@
+import {bindVoice} from "./voice-controls.js";
+
 const $ = (id) => document.getElementById(id);
 let session = null;
 let orders = [];
 let busy = false;
+let voiceControls;
 
 async function api(url, options = {}) {
   const response = await fetch(url, {headers: {"Content-Type": "application/json"}, ...options});
@@ -28,7 +31,12 @@ function selectedOrder() { return $("order").value; }
 
 function renderOrder() {
   const order = orders.find((item) => item.id === selectedOrder());
-  if (!order) return;
+  $("tracking").disabled = !order;
+  $("missing").disabled = !order;
+  if (!order) {
+    $("order-detail").textContent = "Select an order for guided actions.";
+    return;
+  }
   const number = document.createElement("strong");
   const item = document.createElement("span");
   const status = document.createElement("span");
@@ -44,6 +52,7 @@ function setBusy(value) {
   for (const id of ["start", "switch", "reset", "tracking", "missing", "customer", "order", "chat-text", "chat-send"]) {
     $(id).disabled = value;
   }
+  if (!value) renderOrder();
 }
 
 async function startSession() {
@@ -55,11 +64,12 @@ async function startSession() {
     orders = await api(`/api/orders?session_id=${encodeURIComponent(session.session_id)}`);
     $("customer-name").textContent = customer.textContent;
     $("session-label").textContent = `Session ${session.session_id.slice(0, 8)} · Playbook ${session.skill_version}`;
-    $("order").replaceChildren(...orders.map((order) => new Option(`Order ${order.id} · ${order.item}`, order.id)));
+    $("order").replaceChildren(new Option("Choose an order", ""), ...orders.map((order) => new Option(`Order ${order.id} · ${order.item}`, order.id)));
     $("messages").textContent = "";
     $("setup").classList.add("hidden");
     $("support").classList.remove("hidden");
     renderOrder();
+    voiceControls.sessionChanged();
   } catch (error) { alert(error.message); }
   finally { setBusy(false); }
 }
@@ -69,12 +79,12 @@ async function perform(action, text) {
   setBusy(true);
   addMessage("customer", text);
   try {
-    const fault = $("fault").value || null;
+    const fault = $("fault").value === "tts_unavailable" ? null : $("fault").value || null;
     $("fault").value = "";
     const result = await api("/api/turn", {
       method: "POST",
       body: JSON.stringify({
-        session_id: session.session_id, order_id: selectedOrder(), text,
+        session_id: session.session_id, order_id: selectedOrder() || null, text,
         channel: action ? "guided" : "chat", action, fault, use_playbook: $("use-playbook").checked,
       }),
     });
@@ -90,7 +100,13 @@ async function init() {
   const customers = await api("/api/customers");
   $("customer").replaceChildren(...customers.map((customer) => new Option(customer.name, customer.id)));
   $("start").addEventListener("click", startSession);
-  $("switch").addEventListener("click", () => { session = null; $("support").classList.add("hidden"); $("setup").classList.remove("hidden"); });
+  voiceControls = bindVoice(() => session, selectedOrder, addMessage);
+  $("switch").addEventListener("click", () => {
+    voiceControls.end();
+    session = null;
+    $("support").classList.add("hidden");
+    $("setup").classList.remove("hidden");
+  });
   $("reset").addEventListener("click", async () => {
     if (!session || !confirm("Clear tickets and event history for this demo workspace?")) return;
     setBusy(true);

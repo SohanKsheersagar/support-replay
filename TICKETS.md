@@ -7,11 +7,12 @@ For each ticket, record implementation and test results here. Commit and push th
 | SR-01 | Done | Case continuity for guided support, typed chat, and voice input. Persist turns and tool evidence. Track repeat contacts. Verify human resolution from a back-office event. Exercise carrier failure and ticket write failure or lost response. |
 | SR-02 | Done | Build the 20-case conversation corpus with 10 development and 10 held-out cases. Validate the split and fixtures. Exercise case behavior and isolate replay data. |
 | SR-03 | Done (fixture gate) | Analyze a failed session, propose a versioned playbook diff, run replay asynchronously, gate approval, pin session versions, and verify rollback. Include passing and rejected candidates. |
-| SR-04 | In progress | Integrate OpenAI transcription and tool calling, warm local Kokoro, and implement browser voice streaming, push-to-talk, interruption, fallbacks, and timing. |
-| SR-05 | Open | Add three runnable audio checks, the walkthrough, final scenario matrix, setup, and measured evidence. Record which scenarios ran with live providers and which used fixtures. |
+| SR-04 | Implemented · live verification pending | Integrate OpenAI transcription and tool calling, warm local Kokoro, and implement browser voice streaming, push-to-talk, interruption, fallbacks, and timing. |
+| SR-05 | In progress | Add three runnable audio checks, the walkthrough, final scenario matrix, setup, and measured evidence. Record which scenarios ran with live providers and which used fixtures. |
 
 The initial guided support foundation is published in commit `250a5bb`. It passed nine tests and three seed replay cases.
 
 - **SR-01** — `python3 -m pytest -q` passed 13 tests. Three seed replays and browser JavaScript syntax checks passed. The voice-to-chat scenario called the shared voice turn handler with fixture input. Live browser voice is tracked in SR-04.
 - **SR-02** — 16 pytest tests passed. Dataset validation, all 10 development cases, all 10 held-out cases, and the single cross-channel replay passed. Replay databases are scoped to the current execution so background comparisons can run alongside live traffic.
 - **SR-03** — 18 pytest tests passed. The seeded baseline missed a handoff, the overbroad fixture was rejected, and the narrower fixture passed development replay and the approval, pinning, and rollback checks. The analysis and replay outage paths were exercised. This gate uses the fixture parser. Hosted model drafting and evaluation are tracked in SR-04.
+- **SR-04** — 22 pytest tests passed. Tests cover completed tool arguments, an invalid action fallback, ordered audio frames, an interruption after ticket commit, and TTS/transcription fallback. Local Kokoro `af_heart` generated PCM successfully. The OpenAI API key was unavailable for hosted transcription, drafting, and live replay.

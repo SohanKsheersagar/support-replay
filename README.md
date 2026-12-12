@@ -14,9 +14,17 @@ python -m app.seed
 uvicorn app.main:app --reload
 ```
 
-Open `http://127.0.0.1:8000` and select a demo customer. Use `/console` for the reviewer console; the current session is saved in browser local storage for that page. This stage needs no API key. The browser voice path will require HTTPS when deployed; localhost is supported by browsers for microphone access.
+Open `http://127.0.0.1:8000` and select a demo customer. Use `/console` for the reviewer console; the current session is saved in browser local storage for that page. This stage needs no API key. Microphone capture works on localhost or an HTTPS origin.
 
 The browser's **Reset demo** button clears tickets and events for its workspace. The seed command resets the entire selected SQLite database. It uses `support_replay.db` by default and accepts an alternate path through `SUPPORT_REPLAY_DB`. Never put real customer data in this prototype.
+
+## Run live browser voice
+
+Install `espeak-ng` on the host and install the voice dependencies with `python -m pip install -r requirements-voice.txt`. Copy `.env.example` to the ignored `.env` and set `OPENAI_API_KEY` there. Run `uvicorn app.main:app --env-file .env` on localhost. The first Kokoro start downloads public model weights and warms `af_heart`.
+
+Select a demo customer and choose **Talk to support**. The microphone uses echo cancellation and client speech detection. **Use push-to-talk** provides a manual alternative. Permission or transcription failures preserve the session for chat. Synthesis failures preserve the text response. Provider keys and requests stay on the server.
+
+Set `SUPPORT_REPLAY_VOICE_FIXTURES=1` to use scripted transcript input and local audio without paying for hosted APIs. Type a line in chat, then use the fixture voice control to submit it through the voice workspace. Fixture replay and live model replay are labeled in the console. Local Kokoro has no per-turn API fee. Hosted transcription and reasoning are billed by the provider. See [OpenAI API pricing](https://developers.openai.com/api/docs/pricing).
 
 ## Checks
 
@@ -43,7 +51,7 @@ There are 20 synthetic golden cases: 10 development and 10 held-out. Each case u
 | Human resolution | Console → Confirm replacement dispatch | Records evidence and closes the handoff |
 | Carrier and ticket failures | Storefront → Demo faults | Shows last verified facts, a failed write, or a recovered ticket |
 | Playbook replay, approval and rollback | Enable the session playbook in chat, report Meera's appliance missing, and analyze it in the console | Compares and gates fixture candidates |
-| Live voice | See the ticket file | Pending |
+| Voice and barge-in | Talk to support or enable the voice fixture | WebSocket fixtures passed. Hosted microphone and OpenAI verification pending. |
 
 Fixtures live in `fixtures/seed.json`. The deterministic support rules are in `app/support.py`, and SQLite ownership, ticket, and event operations are in `app/store.py`. The conversational model will load the playbook in a later stage.
 
