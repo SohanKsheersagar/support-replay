@@ -22,3 +22,7 @@ The recorded interruption stop was below the browser's 0.1 ms measurement precis
 Ordinary samples (ms) were `272.7, 274.3, 294.2, 295.2, 299.4, 374.6`. Tool samples (ms) were `327.7, 333.3, 348.1, 358.2, 361.9, 368.5`.
 
 Reproduce the browser checks using [the scenario guide](SCENARIOS.md).
+
+## Configurable hosted models
+
+The hosted configuration change passed 28 tests and both golden splits. Mocked Gemini and Groq protocol checks verified complete tool arguments before backend execution, Gemini interim and final transcription, and replay approval scoped to the configured chat model. A hosted call and Docker build were unavailable in this environment. See [hosting](HOSTING.md).

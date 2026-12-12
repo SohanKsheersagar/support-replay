@@ -6,12 +6,12 @@ from fastapi import Cookie, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from app import cases, limits, providers, release_routes, reviewer, speech, store, support, voice
+from app import cases, hosted, limits, providers, release_routes, reviewer, speech, store, support, voice
 from app.access import require_session
 
 @asynccontextmanager
 async def lifespan(_app):
-    if providers.live_enabled() or providers.voice_fixtures():
+    if providers.voice_enabled() or providers.voice_fixtures():
         try:
             await asyncio.wait_for(asyncio.to_thread(speech.warm), 20)
         except Exception:
@@ -64,8 +64,11 @@ def new_session(body: SessionRequest, response: Response, request: Request, demo
     except ValueError as exc:
         raise HTTPException(404, str(exc)) from exc
     response.set_cookie("demo_workspace", workspace_id, httponly=True, samesite="lax", secure=request.url.scheme == "https")
-    return {"session_id": session_id, "customer_id": body.customer_id, "skill_version": cases.identity(session_id)["skill_version"], "voice_available": providers.live_enabled(), "voice_fixtures": providers.voice_fixtures(),
-            "mode": "Live providers" if providers.live_enabled() else "Guided support · deterministic fixtures"}
+    mode = (f"Hosted chat · {hosted.provider()}/{providers.reasoning_model()}" if providers.live_enabled()
+            else "Guided support · deterministic fixtures")
+    return {"session_id": session_id, "customer_id": body.customer_id,
+            "skill_version": cases.identity(session_id)["skill_version"],
+            "voice_available": providers.voice_enabled(), "voice_fixtures": providers.voice_fixtures(), "mode": mode}
 
 
 @app.get("/api/orders")

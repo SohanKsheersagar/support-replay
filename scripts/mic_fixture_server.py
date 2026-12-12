@@ -51,4 +51,5 @@ def tracking(*_args, **_kwargs):
 
 transcription.connect = source
 providers.live_enabled = lambda: True
+providers.voice_enabled = lambda: True
 providers.decide = tracking

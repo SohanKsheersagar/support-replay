@@ -29,7 +29,7 @@ export function bindVoice(session, order, transcript) {
     const current = session();
     if (!current || call) return;
     if (!fixture && !current.voice_available) {
-      state("Live voice is unavailable in guided support. Use typed chat or the order actions.");
+      state("Live voice needs a configured speech provider. Use typed chat or the order actions.");
       get("chat-text").focus();
       return;
     }

@@ -8,7 +8,7 @@ import wave
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from app import speech, store, transcription, turns
+from app import hosted, speech, store, transcription, turns
 
 ROOT = Path(__file__).resolve().parents[1] / "fixtures" / "audio"
 
@@ -28,6 +28,7 @@ async def transcribe(pcm):
                 break
             if event["type"] == "error":
                 raise RuntimeError(event["error"]["message"])
+        await transcription.start(socket)
         for start in range(0, len(pcm), 960):
             await transcription.audio(socket, pcm[start:start + 960])
             await asyncio.sleep(0.020)
@@ -66,10 +67,8 @@ def main():
     parser.add_argument("--case")
     args = parser.parse_args()
     if args.live:
-        import os
-
-        if not os.getenv("OPENAI_API_KEY"):
-            parser.error("--live requires OPENAI_API_KEY")
+        if not hosted.speech_provider():
+            parser.error("--live requires GEMINI_API_KEY or OPENAI_API_KEY for the configured speech provider")
     selected = [test for test in json.loads((ROOT / "manifest.json").read_text())
                 if args.case in (None, test["id"])]
     if not selected:

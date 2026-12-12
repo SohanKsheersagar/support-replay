@@ -11,7 +11,7 @@ function releaseAction(path, extra) {
 
 function showScore(report) {
   const box = document.createElement("details");
-  box.append(element("summary", `${report.mode} · ${report.model}`));
+  box.append(element("summary", `${report.mode} · ${report.provider ? report.provider + "/" : ""}${report.model}`));
   const fields = ["passed_cases", "correct_outcomes", "correct_handoffs", "unsupported_claims"];
   for (const [version, counts] of [[report.base_version, report.baseline], [report.candidate_version, report.revision]]) {
     box.append(element("strong", version));

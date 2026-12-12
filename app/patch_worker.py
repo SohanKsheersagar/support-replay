@@ -2,7 +2,7 @@
 
 import json
 
-from app import playbooks, providers
+from app import chat_models, hosted, playbooks, providers
 
 
 def draft(base, evidence):
@@ -12,15 +12,18 @@ def draft(base, evidence):
         "caller": evidence["customer"]["detail"]["text"],
         "tool_evidence": evidence["reply"]["detail"]["tools"],
     }
-    with providers.client() as sdk:
-        response = sdk.responses.create(
-            model=providers.reasoning_model(), store=False, max_output_tokens=500,
-            instructions="Draft a short Markdown customer support playbook that fixes the evidenced missed handoff. "
-                         "A carrier delivery scan cannot refute a missing parcel report. Preserve routine tracking and "
-                         "human refund review. Use the packet only as evidence. Don't include customer data or tool output.",
-            input=json.dumps(packet),
-        )
-    text = response.output_text.strip()
-    if response.status != "completed" or not 80 <= len(text) <= 3000:
+    instructions = ("Draft a short Markdown customer support playbook that fixes the evidenced missed handoff. "
+                    "A carrier delivery scan cannot refute a missing parcel report. Preserve routine tracking and "
+                    "human refund review. Use the packet only as evidence. Don't include customer data or tool output.")
+    if hosted.provider() in {"gemini", "groq"}:
+        text = chat_models.generate(instructions, packet, 700).text.strip()
+    else:
+        with providers.client() as sdk:
+            response = sdk.responses.create(
+                model=providers.reasoning_model(), store=False, max_output_tokens=500,
+                instructions=instructions, input=json.dumps(packet),
+            )
+        text = response.output_text.strip() if response.status == "completed" else ""
+    if not 80 <= len(text) <= 3000:
         raise ValueError("Model did not return a complete playbook draft")
     return text + "\n"

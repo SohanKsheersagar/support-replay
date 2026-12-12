@@ -6,7 +6,7 @@ import re
 import uuid
 from functools import partial
 
-from app import cases, patch_worker, playbooks, providers, replay, store, turns
+from app import cases, hosted, patch_worker, playbooks, providers, replay, store, turns
 
 
 def diagnose(session):
@@ -125,6 +125,7 @@ def compare(workspace_id, candidate_id, fixture_failure=False):
         fixes_target = bool(targets & missed & fixed)
         passed = fixes_target and all(row["passed"] for row in revision)
         report = {"mode": "live model with synthetic tools" if live else "deterministic fixture",
+                  "provider": hosted.provider() if live else None,
                   "model": providers.reasoning_model() if live else "fixture-parser", "fixes_target": fixes_target,
                   "base_version": candidate["base"], "candidate_version": candidate["version"],
                   "baseline": score(baseline), "revision": score(revision)}
@@ -154,8 +155,12 @@ def approve(workspace_id, candidate_id):
                          (workspace_id, candidate_id)).fetchone()
         if not row or playbooks.active(db, workspace_id) != row["base"]:
             raise ValueError("Approval requires a passing replay against the active playbook")
-        if providers.live_enabled() and json.loads(row["report"])["mode"] != "live model with synthetic tools":
-            raise ValueError("Live voice approval requires a passing live model replay")
+        report = json.loads(row["report"])
+        if providers.live_enabled() and (
+            report["mode"] != "live model with synthetic tools"
+            or (report.get("provider"), report.get("model")) != (hosted.provider(), hosted.reasoning_model())
+        ):
+            raise ValueError("Live approval requires a passing replay on the configured chat provider and model")
         db.execute("INSERT INTO releases(workspace_id, version) VALUES (?, ?)", (workspace_id, row["version"]))
         db.execute("UPDATE candidates SET status='approved' WHERE id=?", (candidate_id,))
         return row["version"]

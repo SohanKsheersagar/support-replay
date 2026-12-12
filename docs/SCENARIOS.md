@@ -41,12 +41,14 @@ uvicorn scripts.mic_fixture_server:app --port 8014
 python -m scripts.browser_mic
 ```
 
-For the hosted release path, run the app with a configured OpenAI key. Start with Meera and say “My kitchen appliance never arrived.” End the call, open the console, analyze the failed turn, and replay the seeded overbroad draft and the proposed correction. Approve only after the live model replay passes. Start a fresh call with “The delivery scan says delivered, but there’s no package for 30641.” Interrupt the agent by speaking. Follow up in typed chat and confirm the replacement dispatch. Compare the version and case outcome before and after rollback.
+For the hosted release path, run the app with a key for one of the [hosted configurations](HOSTING.md). Start with Meera and say “My kitchen appliance never arrived.” End the call, open the console, analyze the failed turn, and replay the seeded overbroad draft and the proposed correction. Approve only after the live model replay passes. Start a fresh call with “The delivery scan says delivered, but there’s no package for 30641.” Interrupt the agent by speaking. Follow up in typed chat and confirm the replacement dispatch. Compare the version and case outcome before and after rollback.
 
 ## Operating cost
 
-The configured default `gpt-live-transcribe` rate is $0.017 per minute of submitted audio. [OpenAI transcription model pricing](https://developers.openai.com/api/docs/models/gpt-live-transcribe)
+For the optional OpenAI setup, the `gpt-live-transcribe` rate is $0.017 per minute of submitted audio. [OpenAI transcription model pricing](https://developers.openai.com/api/docs/models/gpt-live-transcribe)
 
-The pinned `gpt-5.4-mini-2026-03-17` model is listed at $0.75 per million input tokens and $4.50 per million output tokens at standard rates. A hypothetical 1,000-input-token, 100-output-token request is $0.0012. Drafting and live replay make additional requests. [OpenAI reasoning model pricing](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
+The default OpenAI chat model `gpt-5.4-mini-2026-03-17` is listed at $0.75 per million input tokens and $4.50 per million output tokens at standard rates. A hypothetical 1,000-input-token, 100-output-token request is $0.0012. Drafting and live replay make additional requests. [OpenAI reasoning model pricing](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
 
 Kokoro runs locally. No hosted API calls were billed or measured during fixture verification.
+
+The recommended Gemini profile uses the Google free tier for synthetic demo data. For current quotas and other configurations, see [the hosting guide](HOSTING.md).

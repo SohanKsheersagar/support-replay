@@ -141,7 +141,7 @@ export class VoiceSession {
       this.state("Transcribing…");
     }
     if (event.type === "partial") {
-      this.partial = (this.partial || "") + event.text;
+      this.partial = event.replace ? event.text : (this.partial || "") + event.text;
       this.state(`Transcribing… ${this.partial}`);
     }
     if (event.type === "transcript") this.transcript("customer", event.text);

@@ -8,7 +8,7 @@ from time import perf_counter
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 
-from app import limits, playbooks, providers, transcription
+from app import hosted, limits, playbooks, providers, transcription
 from app.access import require_session
 from app.voice_turn import answer, measure, record
 
@@ -85,6 +85,8 @@ class Call:
             if kind == "start":
                 selected = message.get("order_id")
                 await self.start_turn(selected if isinstance(selected, str) and selected.isdecimal() and len(selected) == 5 else None)
+                if upstream:
+                    await transcription.start(upstream)
             elif kind == "commit" and self.generation > 0:
                 self.turns += 1
                 if self.turns > 30:
@@ -108,7 +110,9 @@ class Call:
             kind = event.get("type", "")
             item_id = event.get("item_id")
             if kind == "session.updated":
-                await self.send("ready", mode="OpenAI transcription · Kokoro TTS")
+                await self.send("ready", mode=f"{hosted.speech_provider() or 'fixture'} transcription · Kokoro TTS")
+            elif kind == "transcription.preview" and event["turn"] == self.generation:
+                await self.send("partial", turn=self.generation, text=event["text"], replace=True)
             elif kind == "input_audio_buffer.committed" and self.commits:
                 self.items[item_id] = self.commits.popleft()
             elif kind.endswith(".delta") and item_id in self.items and self.items[item_id][0] == self.generation:
@@ -160,7 +164,7 @@ async def voice(browser: WebSocket, session_id: str):
         return
     await browser.accept()
     workspace = session["workspace_id"]
-    live_ready = providers.live_enabled() and await asyncio.to_thread(playbooks.live_allowed, session)
+    live_ready = (providers.voice_enabled() and await asyncio.to_thread(playbooks.live_allowed, session))
     if (not fixture and not live_ready) or workspace in active_workspaces or len(active_workspaces) >= 4:
         await browser.send_json({"type": "unavailable", "reason": "Voice is unavailable. Use chat or guided support."})
         await browser.close()

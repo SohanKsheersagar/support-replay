@@ -1,0 +1,62 @@
+"""Gemini API transport. Tool arguments remain untrusted until backend validation."""
+
+import json
+import os
+from dataclasses import dataclass
+from time import perf_counter
+
+import httpx
+
+ROOT = "https://generativelanguage.googleapis.com/v1beta/models"
+
+
+@dataclass
+class Reply:
+    text: str
+    call: tuple[str, dict] | None
+    first_ms: float | None
+
+
+def generate(model, instructions, packet, max_tokens, tools=()):
+    headers = {"x-goog-api-key": os.environ["GEMINI_API_KEY"]}
+    body = {
+        "systemInstruction": {"parts": [{"text": instructions}]},
+        "contents": [{"role": "user", "parts": [{"text": json.dumps(packet)}]}],
+        "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0},
+    }
+    if tools:
+        body["tools"] = [{"functionDeclarations": [
+            {"name": tool["name"], "description": tool["description"], "parametersJsonSchema": tool["parameters"]}
+            for tool in tools
+        ]}]
+    started = perf_counter()
+    with httpx.stream("POST", f"{ROOT}/{model}:streamGenerateContent", params={"alt": "sse"},
+                      headers=headers, json=body, timeout=8) as response:
+        response.raise_for_status()
+        return read_stream(response.iter_lines(), started)
+
+
+def read_stream(lines, started):
+    first_ms = finish = call = None
+    text = []
+    for line in lines:
+        if not line.startswith("data:"):
+            continue
+        packet = json.loads(line.removeprefix("data:"))
+        for candidate in packet.get("candidates", []):
+            finish = candidate.get("finishReason") or finish
+            for part in candidate.get("content", {}).get("parts", []):
+                if part.get("thought"):
+                    continue
+                if first_ms is None:
+                    first_ms = (perf_counter() - started) * 1000
+                if "functionCall" in part:
+                    if call is not None:
+                        raise ValueError("Multiple model tool calls")
+                    fn = part["functionCall"]
+                    call = (fn["name"], fn.get("args", {}))
+                elif part.get("text"):
+                    text.append(part["text"])
+    if finish != "STOP":
+        raise ValueError("Gemini stream did not complete normally")
+    return Reply("".join(text), call, first_ms)

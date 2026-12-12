@@ -3,7 +3,7 @@ from typing import Literal
 from fastapi import APIRouter, BackgroundTasks, Cookie, HTTPException
 from pydantic import BaseModel
 
-from app import improvement
+from app import improvement, limits, providers
 from app.access import require_session
 
 router = APIRouter(prefix="/api")
@@ -25,6 +25,8 @@ def analyze(body: AnalysisRequest, tasks: BackgroundTasks, demo_workspace: str |
     session = require_session(body.session_id, demo_workspace)
     if body.fixture == "unavailable":
         return {"status": "failed", "error": "Demo fixture: analysis unavailable. Retry from this session."}
+    if providers.live_enabled() and not body.fixture:
+        limits.require("hosted_drafts", "deployment", 12, seconds=3600)
     result = improvement.propose(session, body.fixture)
     candidate = result["candidate"]
     if candidate and candidate["status"] == "drafting":
@@ -40,6 +42,8 @@ def candidates(session_id: str, demo_workspace: str | None = Cookie(default=None
 @router.post("/replay", status_code=202)
 def compare(body: CandidateRequest, tasks: BackgroundTasks, demo_workspace: str | None = Cookie(default=None)):
     session = require_session(body.session_id, demo_workspace)
+    if providers.live_enabled() and not body.fail_replay:
+        limits.require("hosted_replays", "deployment", 6, seconds=3600)
     try:
         candidate = improvement.queue(session["workspace_id"], body.candidate_id)
     except ValueError as exc:

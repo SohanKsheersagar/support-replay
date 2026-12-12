@@ -9,7 +9,8 @@ For each ticket, record implementation and test results here. Commit and push th
 | SR-03 | Done (fixture gate) | Analyze a failed session, propose a versioned playbook diff, run replay asynchronously, gate approval, pin session versions, and verify rollback. Include passing and rejected candidates. |
 | SR-04 | Implemented · live verification pending | Integrate OpenAI transcription and tool calling, warm local Kokoro, and implement browser voice streaming, push-to-talk, interruption, fallbacks, and timing. |
 | SR-05 | Done (fixture acceptance) | Add three runnable audio checks, the walkthrough, final scenario matrix, setup, and measured evidence. Record which scenarios ran with live providers and which used fixtures. |
-| SR-06 | Blocked on OpenAI credentials | Run all three WAV checks against hosted transcription, the live browser call and interruption, the live draft/replay/approval sequence, and the warmed end-to-end timing sample. Update the evidence with actual metrics and API charges. |
+| SR-06 | Blocked on hosted credentials | Run all three WAV checks against hosted transcription, the live browser call and interruption, the live draft/replay/approval sequence, and the warmed end-to-end timing sample. Update the evidence with actual metrics and API charges. |
+| SR-07 | Implemented · hosted smoke test pending | Add configurable Gemini, Groq, and OpenAI chat models. Add Gemini live transcription and document an HTTPS reviewer deployment. |
 
 The initial guided support foundation is published in commit `250a5bb`. It passed nine tests and three seed replay cases.
 
@@ -18,4 +19,5 @@ The initial guided support foundation is published in commit `250a5bb`. It passe
 - **SR-03** — 18 pytest tests passed. The seeded baseline missed a handoff, the overbroad fixture was rejected, and the narrower fixture passed development replay and the approval, pinning, and rollback checks. The analysis and replay outage paths were exercised. This gate uses the fixture parser. Hosted model drafting and evaluation are tracked in SR-04.
 - **SR-04** — 22 pytest tests passed. Tests cover completed tool arguments, an invalid action fallback, ordered audio frames, an interruption after ticket commit, and TTS/transcription fallback. Local Kokoro `af_heart` generated PCM successfully. The OpenAI API key was unavailable for hosted transcription, drafting, and live replay.
 - **SR-05** — 23 pytest tests, 20 golden replays, three audio reference checks, the Chromium PCM/permission check, and the full fixture browser walkthrough passed. See [the recording and timing](docs/VERIFICATION.md).
-- **SR-06** — No key was configured during verification. Use the live walkthrough in [SCENARIOS.md](docs/SCENARIOS.md) after the key is available in the local environment.
+- **SR-06** — No key was configured during verification. Use the live walkthrough in [SCENARIOS.md](docs/SCENARIOS.md) with a provider key. The recommended setup uses Gemini for chat and streaming speech.
+- **SR-07** — 28 pytest tests, 20 golden replays, and three audio reference checks passed. Mocked transport checks covered Gemini speech and chat, Groq tool arguments, and model changes. The container build and external deployment remain unverified because Docker was unavailable and no provider key was configured. See [hosting setup](docs/HOSTING.md).

@@ -20,11 +20,11 @@ The browser's **Reset demo** button clears tickets and events for its workspace.
 
 ## Run live browser voice
 
-Install `espeak-ng` on the host and install the voice dependencies with `python -m pip install -r requirements-voice.txt`. Copy `.env.example` to the ignored `.env` and set `OPENAI_API_KEY` there. Run `uvicorn app.main:app --env-file .env` on localhost. The first Kokoro start downloads public model weights and warms `af_heart`.
+Install `espeak-ng` and run `python -m pip install -r requirements-voice.txt`. Copy `.env.example` to the ignored `.env`, set `GEMINI_API_KEY`, and start `uvicorn app.main:app --env-file .env`. The first Kokoro start downloads public model weights and warms `af_heart`.
 
-Select a demo customer and choose **Talk to support**. The microphone uses echo cancellation and client speech detection. **Use push-to-talk** provides a manual alternative. Permission or transcription failures preserve the session for chat. Synthesis failures preserve the text response. Provider keys and requests stay on the server.
+Choose **Talk to support** and allow microphone access. If speech or audio fails, continue in the same chat. Use `SUPPORT_REPLAY_VOICE_FIXTURES=1` for scripted calls and local synthesis without hosted API calls.
 
-Set `SUPPORT_REPLAY_VOICE_FIXTURES=1` to use scripted transcript input and local audio without paying for hosted APIs. Type a line in chat, then use the fixture voice control to submit it through the voice workspace. Fixture replay and live model replay are labeled in the console. Local Kokoro has no per-turn API fee. Hosted transcription and reasoning are billed by the provider. See [OpenAI API pricing](https://developers.openai.com/api/docs/pricing).
+Chat and transcription providers are configured separately. Gemini is the one-key option. Groq can replace the chat model while Gemini keeps the streaming transcription. The [hosting guide](docs/HOSTING.md) lists model settings and an HTTPS reviewer deployment.
 
 ## Checks
 
