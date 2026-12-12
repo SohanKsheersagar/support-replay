@@ -19,6 +19,37 @@ def tracking(session_id, order_id):
     return {"answer": answer, "order": order, "outcome": "resolved"}
 
 
+STATUS_PHRASES = {
+    "shipped": "has shipped",
+    "out for delivery": "is out for delivery",
+    "processing": "is still being prepared",
+    "delayed": "is running late",
+    "in transit": "is on the way",
+    "delivered": "was marked delivered",
+}
+
+
+def recap(previous):
+    if previous.get("recap"):
+        return previous["recap"]
+    if order := previous.get("order"):
+        status = STATUS_PHRASES[order["status"]]
+        message = f"Of course. I was saying your order {status}."
+        if eta := order.get("eta"):
+            eta = eta.replace("Dec ", "December ")
+            if "–" in eta:
+                return f"{message} The delivery window is {eta}."
+            return f"{message} It’s expected on {eta}."
+        if order["status"] != "delivered":
+            return f"{message} The carrier hasn’t confirmed an arrival time yet."
+        return message
+    if ticket := previous.get("ticket"):
+        return f"No problem. The support team has your request. Your reference is {ticket['id']}."
+    if answer := previous.get("answer"):
+        return "Of course. " + answer
+    return None
+
+
 def operation_key(session_id, order_id, issue):
     return f"{session_id}:{order_id}:{issue}"
 

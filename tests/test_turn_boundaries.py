@@ -30,7 +30,9 @@ def test_user_sequence_repeats_without_lookup_and_admits_missing_price(browser):
     first = ask(browser, sid, "Can I know where the order is?")
     assert first["order"]["id"] == "20532" and "Dec 14" in first["answer"]
     repeated = ask(browser, sid, "Sorry I couldn't hear you.")
-    assert repeated["answer"] == first["answer"]
+    assert repeated["answer"] == "Of course. I was saying your order has shipped. It’s expected on December 14."
+    assert "Hyderabad" not in repeated["answer"]
+    assert ask(browser, sid, "Could you repeat?")["answer"] == repeated["answer"]
     assert repeated["tools"] == [] and repeated["case_id"] is None
     for text in ("Price.", "No, no, I meant what is the price of the order."):
         price = ask(browser, sid, text)

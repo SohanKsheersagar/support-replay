@@ -120,7 +120,7 @@ def verify_boundaries(browser):
     tracking = chat(browser, sid, "Can I know where the order is?", **selected)
     assert tracking["order"]["id"] == "20532" and tracking["tools"], tracking
     repeated = chat(browser, sid, "Sorry I couldn't hear you.", **selected)
-    assert repeated["answer"] == tracking["answer"] and not repeated["tools"], repeated
+    assert "I was saying" in repeated["answer"] and "December 14" in repeated["answer"] and not repeated["tools"], repeated
     examples = [
         ("Price.", "don’t have prices"),
         ("No, no, I meant what is the price of the order.", "don’t have prices"),
@@ -134,7 +134,7 @@ def verify_boundaries(browser):
         ("What is the delivery status of order 99999?", "can’t find that order"),
         ("Track order 9999.", "can’t find that order"),
     ]
-    print("PASS tracking followed by an exact repeat without another lookup", flush=True)
+    print("PASS tracking followed by a conversational recap without another lookup", flush=True)
     for text, phrase in examples:
         answer = chat(browser, sid, text, **selected)
         assert phrase in answer["answer"], (text, answer)

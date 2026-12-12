@@ -35,7 +35,10 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
         result.update(answer="I couldn’t interpret that request. Choose an order and use the guided actions.",
                       failure="reasoning_unavailable", provider_failure=provider_failure)
     elif action == "repeat":
-        result.update(answer=cases.last_reply(session_id).get("answer") or "I haven’t shared a reply yet. " + SCOPE)
+        previous = cases.last_reply(session_id)
+        recap = support.recap(previous)
+        result.update(answer=recap or "I haven’t shared a reply yet. " + SCOPE,
+                      recap=recap, pending_order_action=previous.get("pending_order_action"))
     elif action in DIRECT_ANSWERS:
         result.update(answer=DIRECT_ANSWERS[action])
     elif not order_id:

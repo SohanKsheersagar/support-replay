@@ -83,7 +83,7 @@ Select Arjun and his charger, then ask the following in a single call or chat.
 | Say | Expected behavior |
 | --- | --- |
 | “Can I know where the order is?” | Checks the carrier and gives the charger's verified status. |
-| “Sorry, I couldn't hear you.” | Repeats the saved reply from this session without a new lookup. |
+| “Sorry, I couldn't hear you.” | Recaps the saved reply in spoken language without a new lookup. |
 | “Price.” Then “No, I meant the price of the order.” | Says the demo has no prices or payment amounts. No carrier or ticket tool runs. |
 | “What is my tracking number?” or “Can you tell me the delivery address?” | Explains that the detail is unavailable. |
 | “Which model are you using?” or “What is DSA?” | Explains the support role or returns to supported topics. |
