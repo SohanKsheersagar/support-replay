@@ -65,3 +65,6 @@
 .metrics dd { margin: 4px 0 0; font-size: 22px; }
 .event-card a { display: inline-block; margin: 8px 12px 0 0; color: var(--lime); font-size: 13px; }
 .event-card pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
+
+.release-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.event-card button { margin: 6px 6px 2px 0; }

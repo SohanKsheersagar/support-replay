@@ -54,7 +54,7 @@ async function startSession() {
     localStorage.setItem("supportReplaySession", session.session_id);
     orders = await api(`/api/orders?session_id=${encodeURIComponent(session.session_id)}`);
     $("customer-name").textContent = customer.textContent;
-    $("session-label").textContent = `Session ${session.session_id.slice(0, 8)} · Playbook baseline-1`;
+    $("session-label").textContent = `Session ${session.session_id.slice(0, 8)} · Playbook ${session.skill_version}`;
     $("order").replaceChildren(...orders.map((order) => new Option(`Order ${order.id} · ${order.item}`, order.id)));
     $("messages").textContent = "";
     $("setup").classList.add("hidden");
@@ -75,7 +75,7 @@ async function perform(action, text) {
       method: "POST",
       body: JSON.stringify({
         session_id: session.session_id, order_id: selectedOrder(), text,
-        channel: action ? "guided" : "chat", action, fault,
+        channel: action ? "guided" : "chat", action, fault, use_playbook: $("use-playbook").checked,
       }),
     });
     addMessage("agent", result.answer, result.ticket ? "HUMAN HANDOFF" : "");

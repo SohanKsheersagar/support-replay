@@ -6,6 +6,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
+from app import playbooks
+
 DB_PATH = Path(os.getenv("SUPPORT_REPLAY_DB", "support_replay.db"))
 REPLAY_DB = ContextVar("replay_db", default=None)
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "seed.json"
@@ -28,7 +30,7 @@ def initialize(reset=False):
 
     with connect() as db:
         if reset:
-            db.executescript("DROP TABLE IF EXISTS case_events; DROP TABLE IF EXISTS cases; DROP TABLE IF EXISTS events; DROP TABLE IF EXISTS tickets; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS orders; DROP TABLE IF EXISTS customers;")
+            db.executescript("DROP TABLE IF EXISTS candidates; DROP TABLE IF EXISTS releases; DROP TABLE IF EXISTS case_events; DROP TABLE IF EXISTS cases; DROP TABLE IF EXISTS events; DROP TABLE IF EXISTS tickets; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS orders; DROP TABLE IF EXISTS customers;")
         db.executescript("""
             CREATE TABLE IF NOT EXISTS customers(id TEXT PRIMARY KEY, name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, customer_id TEXT NOT NULL REFERENCES customers(id), item TEXT NOT NULL, status TEXT NOT NULL, last_event TEXT NOT NULL, updated_at TEXT NOT NULL, eta TEXT);
@@ -36,7 +38,7 @@ def initialize(reset=False):
             CREATE TABLE IF NOT EXISTS tickets(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, customer_id TEXT NOT NULL REFERENCES customers(id), order_id TEXT NOT NULL REFERENCES orders(id), issue_type TEXT NOT NULL, summary TEXT NOT NULL, idempotency_key TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL, UNIQUE(workspace_id, customer_id, order_id, issue_type, idempotency_key));
             CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), customer_id TEXT NOT NULL REFERENCES customers(id), order_id TEXT, ticket_id TEXT, event_type TEXT NOT NULL, source TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL);
         """)
-        db.executescript(cases.SCHEMA)
+        db.executescript(cases.SCHEMA + playbooks.SCHEMA)
         if db.execute("SELECT COUNT(*) FROM customers").fetchone()[0] == 0:
             seed = json.loads(FIXTURES.read_text())
             db.executemany("INSERT INTO customers VALUES (?, ?)", [(c["id"], c["name"]) for c in seed["customers"]])
@@ -53,7 +55,10 @@ def create_session(customer_id, workspace_id):
         if not db.execute("SELECT 1 FROM customers WHERE id=?", (customer_id,)).fetchone():
             raise ValueError("Unknown demo customer")
         session_id = str(uuid.uuid4())
-        db.execute("INSERT INTO sessions(id, workspace_id, customer_id, created_at) VALUES (?, ?, ?, datetime('now'))", (session_id, workspace_id, customer_id))
+        db.execute(
+            "INSERT INTO sessions(id, workspace_id, customer_id, created_at, skill_version) VALUES (?, ?, ?, datetime('now'), ?)",
+            (session_id, workspace_id, customer_id, playbooks.active(db, workspace_id)),
+        )
         return session_id
 
 
@@ -136,6 +141,8 @@ def reset_workspace(session_id):
         db.execute("DELETE FROM cases WHERE workspace_id=?", (workspace_id,))
         db.execute("DELETE FROM events WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id=?)", (workspace_id,))
         db.execute("DELETE FROM tickets WHERE workspace_id=?", (workspace_id,))
+        db.execute("DELETE FROM candidates WHERE workspace_id=?", (workspace_id,))
+        db.execute("DELETE FROM releases WHERE workspace_id=?", (workspace_id,))
 
 
 def committed_ticket(session, order_id, issue, key):

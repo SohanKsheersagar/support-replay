@@ -4,13 +4,14 @@ from fastapi import Cookie, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from app import reviewer, store, support
+from app import cases, release_routes, reviewer, store, support
 from app.access import require_session
 
 app = FastAPI(title="Support Replay", description="Synthetic support outcome verification demo")
 ROOT = Path(__file__).resolve().parent
 store.initialize()
 app.include_router(reviewer.router)
+app.include_router(release_routes.router)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 
@@ -49,7 +50,7 @@ def new_session(body: SessionRequest, response: Response, request: Request, demo
     except ValueError as exc:
         raise HTTPException(404, str(exc)) from exc
     response.set_cookie("demo_workspace", workspace_id, httponly=True, samesite="lax", secure=request.url.scheme == "https")
-    return {"session_id": session_id, "customer_id": body.customer_id, "mode": "Guided support · deterministic fixtures"}
+    return {"session_id": session_id, "customer_id": body.customer_id, "skill_version": cases.identity(session_id)["skill_version"], "mode": "Guided support · deterministic fixtures"}
 
 
 @app.get("/api/orders")

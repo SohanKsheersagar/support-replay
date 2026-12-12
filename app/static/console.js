@@ -87,6 +87,7 @@ async function load() {
     const data = await request(`/api/review?session_id=${encodeURIComponent(sessionId)}`);
     showOutcomes(data, sessionId);
     showEvidence(data.events);
+    document.dispatchEvent(new CustomEvent("session-reviewed", {detail: sessionId}));
   } catch (error) {
     outcomes.replaceChildren();
     timeline.textContent = error.message;
@@ -94,4 +95,4 @@ async function load() {
 }
 
 document.getElementById("load-history").addEventListener("click", load);
-load();
+document.addEventListener("DOMContentLoaded", load);

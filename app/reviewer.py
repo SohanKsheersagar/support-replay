@@ -3,7 +3,7 @@ from typing import Literal
 from fastapi import APIRouter, Cookie, HTTPException
 from pydantic import BaseModel, Field
 
-from app import cases, turns
+from app import cases, playbooks, turns
 from app.access import require_session
 
 router = APIRouter(prefix="/api")
@@ -15,6 +15,7 @@ class TurnRequest(BaseModel):
     order_id: str | None = Field(default=None, max_length=16)
     channel: Literal["guided", "chat"] = "chat"
     action: Literal["tracking", "missing_delivery", "refund"] | None = None
+    use_playbook: bool = False
     fault: Literal["carrier_timeout", "ticket_write", "ticket_response_lost", "reasoning_unavailable"] | None = None
 
 
@@ -25,9 +26,10 @@ class ReplacementRequest(BaseModel):
 
 @router.post("/turn")
 def turn(body: TurnRequest, demo_workspace: str | None = Cookie(default=None)):
-    require_session(body.session_id, demo_workspace)
+    session = require_session(body.session_id, demo_workspace)
+    policy = playbooks.policy(session["skill_version"]) if body.use_playbook and not body.action else None
     return turns.run(body.session_id, body.text, body.channel, action=body.action,
-                     order_id=body.order_id, fault=body.fault)
+                     order_id=body.order_id, fault=body.fault, playbook_policy=policy)
 
 
 @router.get("/review")

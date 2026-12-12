@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/static/styles.css">
   <link rel="stylesheet" href="/static/console.css">
   <script defer src="/static/console.js"></script>
+  <script defer src="/static/improvement.js"></script>
 </head>
 <body>
   <header class="topbar">
@@ -27,6 +28,17 @@
     <div id="timeline" class="timeline" aria-live="polite">
       <div class="empty">Start a session in the customer demo to view its timeline.</div>
     </div>
+    <section aria-labelledby="improvement-heading">
+      <h2 id="improvement-heading">Playbook changes</h2>
+      <div class="release-actions">
+        <button id="analyze" class="quiet">Analyze failed turn</button>
+        <button id="overbroad" class="quiet">Load overbroad candidate</button>
+        <button id="rollback" class="quiet">Roll back playbook</button>
+        <label class="checkbox"><input id="analysis-fault" type="checkbox"> Simulate analysis outage</label>
+      </div>
+      <p id="release-status" role="status"></p>
+      <div id="candidates" class="timeline"></div>
+    </section>
     <div class="console-foot"><span class="dot"></span> Deterministic fixtures</div>
   </main>
 </body>

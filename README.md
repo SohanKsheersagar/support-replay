@@ -42,7 +42,8 @@ There are 20 synthetic golden cases: 10 development and 10 held-out. Each case u
 | Chat follow-up | Open a second Meera session and ask about the same missing parcel | Reuses the ticket and records repeat contact |
 | Human resolution | Console → Confirm replacement dispatch | Records evidence and closes the handoff |
 | Carrier and ticket failures | Storefront → Demo faults | Shows last verified facts, a failed write, or a recovered ticket |
-| Live voice and replay approval | See the ticket file | Pending |
+| Playbook replay, approval and rollback | Enable the session playbook in chat, report Meera's appliance missing, and analyze it in the console | Compares and gates fixture candidates |
+| Live voice | See the ticket file | Pending |
 
 Fixtures live in `fixtures/seed.json`. The deterministic support rules are in `app/support.py`, and SQLite ownership, ticket, and event operations are in `app/store.py`. The conversational model will load the playbook in a later stage.
 

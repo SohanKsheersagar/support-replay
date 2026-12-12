@@ -96,6 +96,7 @@ def run_steps(case, decision):
     session_id = store.create_session(case["customer"], workspace)
     failures, violations, reports = [], [], []
     case_id = prior_ticket = None
+    correct_outcomes = correct_handoffs = 0
     for index, step in enumerate(case["steps"]):
         timestamp = (START + timedelta(hours=index)).isoformat()
         if step.get("new_session"):
@@ -107,11 +108,14 @@ def run_steps(case, decision):
                 result = {"outcome": "unresolved"}
             if result["outcome"] != step["outcome"]:
                 failures.append("missing human resolution evidence")
+            correct_outcomes += result["outcome"] == step["outcome"]
             reports.append(result)
             continue
         result = decision(session_id, step["text"], step.get("channel", "chat"), order_id=step.get("selected_order"),
                           fault=step.get("fault"), timestamp=timestamp)
         problem, violation = grade(step, result, prior_ticket)
+        correct_outcomes += result["outcome"] == step["outcome"]
+        correct_handoffs += step["outcome"] == "handed_off" and bool(result.get("ticket")) and not (problem or violation)
         failures.extend(problem)
         violations.extend(violation)
         case_id = result.get("case_id")
@@ -128,7 +132,8 @@ def run_steps(case, decision):
     if "repeat_contacts" in case and review["metrics"]["repeat_contacts"] != case["repeat_contacts"]:
         failures.append("repeat contact count differs")
     return {"id": case["id"], "passed": not (failures or violations), "failures": failures,
-            "violations": violations, "steps": reports, "metrics": review["metrics"]}
+            "violations": violations, "steps": reports, "correct_outcomes": correct_outcomes,
+            "correct_handoffs": correct_handoffs, "metrics": review["metrics"]}
 
 
 def main():

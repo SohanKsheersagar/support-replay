@@ -6,12 +6,17 @@ FAULTS = ("carrier_timeout", "ticket_write", "ticket_response_lost", "reasoning_
 ACTIONS = ("tracking", "missing_delivery", "refund")
 
 
-def run(session_id, text, channel, *, action=None, order_id=None, fault=None, timestamp=None, actor="guided"):
+def run(session_id, text, channel, *, action=None, order_id=None, fault=None, timestamp=None, actor="guided", playbook_policy=None):
     session = cases.identity(session_id)
     timestamp = timestamp or cases.now()
     if not action and fault != "reasoning_unavailable":
         action, order_id = intent.route(text, store.orders_for(session_id), order_id, cases.last_issue(session))
     order = store.order_for(session_id, order_id) if order_id else None
+    missed_handoff = False
+    if order and order["status"] == "delivered":
+        missed_handoff = playbook_policy == "delivered_status_only" and action == "missing_delivery"
+        if playbook_policy == "any_delivered_order" and action == "tracking":
+            action = "missing_delivery"
     case_id = cases.contact(session, action, order_id if order else None, channel, text, timestamp)
     result = {"outcome": "unresolved", "tools": []}
     if fault == "reasoning_unavailable":
@@ -28,6 +33,9 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
                              f"The last verified scan was {order['last_event']} at {order['updated_at']}. "
                              "You can retry the status check or report a missing delivery.",
                       failure="carrier_timeout", tools=[tool("get_order_status", order_id, error="carrier_timeout")])
+    elif missed_handoff:
+        checked = support.tracking(session_id, order_id)
+        result.update(answer=checked["answer"], failure="missed_handoff", tools=[tool("get_order_status", order_id, result=order)])
     elif action == "tracking":
         result.update(support.tracking(session_id, order_id))
         result["tools"] = [tool("get_order_status", order_id, result=order)]
