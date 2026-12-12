@@ -6,18 +6,27 @@ DIGITS = dict(zip("zero oh one two three four five six seven eight nine".split()
 WORDS = "|".join(DIGITS)
 SPOKEN_ID = re.compile(rf"\b(?:{WORDS})(?:[\s,-]+(?:{WORDS})){{4}}\b")
 TOOL_ACTIONS = {"tracking", "missing_delivery", "refund"}
+ORDER_ACTIONS = TOOL_ACTIONS | {"price", "payment", "order_details", "return"}
 
 REPEAT = re.compile(
     r"\b(?:couldn't hear(?: you| that)?|can't hear(?: you| that)?|didn't hear(?: you| that)?|"
     r"(?:please )?repeat (?:that|it|what you said)|say (?:that|it) again|what did you say)\b"
     r"|\brepeat[.!? ]*$"
 )
-PRICE = re.compile(r"\b(?:prices?|priced|pricing|cost|charged|order total|subtotal|tax|discount|invoice|receipt)\b"
-                   r"|\bhow much (?:did i pay|was (?:it|the order)|is (?:it|the order))\b")
+PRICE = re.compile(r"\b(?:price|cost|charged|total|how much)\b")
+PRICE_FOLLOWUP = re.compile(
+    r"(?:(?:what is|what's|tell me) (?:the )?)?(?:price|cost|total)|"
+    r"how much(?: (?:is it|was it|does it cost))?|\bhow much (?:did i pay|was i charged)\b.*"
+)
+PAYMENT = re.compile(r"\b(?:payment method|payment type|what did i pay with|paid with|how did i pay)\b")
+PAYMENT_FOLLOWUP = re.compile(
+    r"(?:(?:what (?:is|was) (?:my|the) |my )?payment (?:method|type)|"
+    r"what payment method did i use|what did i pay with|how did i pay)"
+)
 OTHER_DETAIL = re.compile(
-    r"\b(?:tracking (?:number|id|link)|(?:shipping|delivery|billing) address|postal address|"
-    r"(?:courier|driver)(?:'s)? (?:name|phone|number)|phone number|payment method|card number|"
-    r"model number|serial number|warranty)\b"
+    r"\b(?:tracking (?:number|id|link)|(?:shipping|delivery|billing) address|postal address|wallet balance|"
+    r"(?:courier|driver)(?:'s)? (?:name|phone|number)|phone number|card number|"
+    r"model number|serial number|warranty|subtotal|tax|discount|invoice|receipt)\b"
 )
 IDENTITY = re.compile(r"\b(?:who are you|what are you|which (?:ai )?model|what (?:ai )?model (?:are|do) you|"
                       r"are you (?:a bot|an ai|chatgpt)|what powers you|your system prompt)\b")
@@ -38,10 +47,23 @@ def order_numbers(text):
     return ids
 
 
+def refund_destination(text):
+    choice = latest_request(text).strip(" .!?,")
+    choice = re.sub(r"^(?:(?:please|yes|put it|send it|credit it|refund it|back|to|in|on|"
+                    r"i prefer|i'd like|i would like|could you|i want|it|that|the|my)[,\s]+)+", "", choice)
+    choice = re.sub(r"\s+please$", "", choice)
+    if choice in {"wallet", "store wallet"}:
+        return "wallet"
+    if re.fullmatch(r"(?:original|same)(?: payment method| paid method| form of payment| payment| card| upi| method)?", choice):
+        return "original"
+    return None
+
+
 def route(text, orders, selected_order=None, last_issue=None, pending_action=None):
     latest = latest_request(text)
-    for pattern, action in ((PRICE, "price_unavailable"), (OTHER_DETAIL, "detail_unavailable"),
-                            (IDENTITY, "identity"), (REPEAT, "repeat")):
+    if refund_destination(text):
+        return "refund_destination", selected_order
+    for pattern, action in ((OTHER_DETAIL, "detail_unavailable"), (IDENTITY, "identity"), (REPEAT, "repeat")):
         if pattern.search(latest):
             return action, None
 
@@ -55,11 +77,21 @@ def route(text, orders, selected_order=None, last_issue=None, pending_action=Non
         r"(?=[.!?,]|\s+(?:now|please)\b|$)", latest,
     ))
     action = support_action(latest, order_topic, last_issue)
-    if action == "out_of_scope" and pending_action in TOOL_ACTIONS and named:
+    if action not in {"refund", "return", "missing_delivery"}:
+        if PAYMENT.search(latest) and (order_topic or PAYMENT_FOLLOWUP.fullmatch(latest.strip(" .!?"))):
+            action = "payment"
+        elif re.search(r"\b(?:order details|order summary|what did i order|ordered on)\b", latest):
+            action = "order_details"
+        elif PRICE.search(latest) and (
+            order_topic or re.search(r"\b(?:the order|my purchase)\b", latest)
+            or PRICE_FOLLOWUP.fullmatch(latest.strip(" .!?"))
+        ):
+            action = "price"
+    if action == "out_of_scope" and pending_action in ORDER_ACTIONS and named:
         reference = re.sub(r"^(?:(?:it's|it is|the|my|order|number|for)\s+)+", "", latest.strip(" .!?,"))
         if reference in numbers or SPOKEN_ID.fullmatch(reference) or any(order["item"] == reference for order in orders):
             action = pending_action
-    if action not in TOOL_ACTIONS:
+    if action not in ORDER_ACTIONS:
         return action, None
     if not named and selected_order:
         named = {selected_order}
@@ -81,6 +113,12 @@ def support_action(text, order_topic, last_issue):
         return "missing_delivery"
 
     declined = re.search(r"\b(?:no|not|don't|do not)(?:\s+\w+){0,4}\s+refund\b", text)
+    returning = re.search(
+        r"\b(?:(?:can i|can you|want to|like to|need to|please) return|return (?:my|this|the|order|it|window|policy)"
+        r"|returnable|eligible for (?:a )?return)\b", text,
+    )
+    if (returning or text.strip(" .!?") == "return") and not re.search(r"\b(?:don't|do not) want to return\b", text):
+        return "return"
     refund = re.search(r"\b(?:refund (?:my|the|order|this)|(?:want|need|like|request|please|get)\b.{0,30}\brefund)\b", text)
     if not declined and (refund or text.strip(" .!?") == "refund"):
         return "refund"

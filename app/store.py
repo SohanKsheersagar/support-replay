@@ -26,11 +26,11 @@ def connect():
 
 
 def initialize(reset=False):
-    from app import cases
+    from app import cases, commerce
 
     with connect() as db:
         if reset:
-            db.executescript("DROP TABLE IF EXISTS candidate_drafts; DROP TABLE IF EXISTS candidates; DROP TABLE IF EXISTS releases; DROP TABLE IF EXISTS case_events; DROP TABLE IF EXISTS cases; DROP TABLE IF EXISTS events; DROP TABLE IF EXISTS tickets; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS orders; DROP TABLE IF EXISTS customers;")
+            db.executescript("DROP TABLE IF EXISTS candidate_drafts; DROP TABLE IF EXISTS candidates; DROP TABLE IF EXISTS releases; DROP TABLE IF EXISTS case_events; DROP TABLE IF EXISTS cases; DROP TABLE IF EXISTS events; DROP TABLE IF EXISTS tickets; DROP TABLE IF EXISTS refunds; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS orders; DROP TABLE IF EXISTS customers;")
         db.executescript("""
             CREATE TABLE IF NOT EXISTS customers(id TEXT PRIMARY KEY, name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, customer_id TEXT NOT NULL REFERENCES customers(id), item TEXT NOT NULL, status TEXT NOT NULL, last_event TEXT NOT NULL, updated_at TEXT NOT NULL, eta TEXT);
@@ -38,11 +38,12 @@ def initialize(reset=False):
             CREATE TABLE IF NOT EXISTS tickets(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, customer_id TEXT NOT NULL REFERENCES customers(id), order_id TEXT NOT NULL REFERENCES orders(id), issue_type TEXT NOT NULL, summary TEXT NOT NULL, idempotency_key TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL, UNIQUE(workspace_id, customer_id, order_id, issue_type, idempotency_key));
             CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), customer_id TEXT NOT NULL REFERENCES customers(id), order_id TEXT, ticket_id TEXT, event_type TEXT NOT NULL, source TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL);
         """)
-        db.executescript(cases.SCHEMA + playbooks.SCHEMA)
-        if db.execute("SELECT COUNT(*) FROM customers").fetchone()[0] == 0:
-            seed = json.loads(FIXTURES.read_text())
-            db.executemany("INSERT INTO customers VALUES (?, ?)", [(c["id"], c["name"]) for c in seed["customers"]])
-            db.executemany("INSERT INTO orders VALUES (?, ?, ?, ?, ?, ?, ?)", [tuple(o[k] for k in ("id", "customer_id", "item", "status", "last_event", "updated_at", "eta")) for o in seed["orders"]])
+        db.executescript(cases.SCHEMA + playbooks.SCHEMA + commerce.SCHEMA)
+        seed = json.loads(FIXTURES.read_text())
+        db.executemany("INSERT OR IGNORE INTO customers VALUES (?, ?)", [(c["id"], c["name"]) for c in seed["customers"]])
+        fields = ("id", "customer_id", "item", "status", "last_event", "updated_at", "eta")
+        db.executemany("INSERT OR IGNORE INTO orders VALUES (?, ?, ?, ?, ?, ?, ?)",
+                       [tuple(order[key] for key in fields) for order in seed["orders"]])
 
 
 def customers():
@@ -141,6 +142,7 @@ def reset_workspace(session_id):
         db.execute("DELETE FROM cases WHERE workspace_id=?", (workspace_id,))
         db.execute("DELETE FROM events WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id=?)", (workspace_id,))
         db.execute("DELETE FROM tickets WHERE workspace_id=?", (workspace_id,))
+        db.execute("DELETE FROM refunds WHERE workspace_id=?", (workspace_id,))
         db.execute("DELETE FROM candidate_drafts WHERE version IN (SELECT version FROM candidates WHERE workspace_id=?)", (workspace_id,))
         db.execute("DELETE FROM candidates WHERE workspace_id=?", (workspace_id,))
         db.execute("DELETE FROM releases WHERE workspace_id=?", (workspace_id,))

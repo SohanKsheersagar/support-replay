@@ -6,7 +6,7 @@ from fastapi import Cookie, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from app import cases, hosted, limits, providers, release_routes, reviewer, speech, store, support, voice
+from app import cases, commerce, hosted, limits, providers, release_routes, reviewer, speech, store, support, voice
 from app.access import require_session
 
 @asynccontextmanager
@@ -74,7 +74,7 @@ def new_session(body: SessionRequest, response: Response, request: Request, demo
 @app.get("/api/orders")
 def get_orders(session_id: str, demo_workspace: str | None = Cookie(default=None)):
     require_session(session_id, demo_workspace)
-    return store.orders_for(session_id)
+    return [{**order, "details": commerce.details(order)} for order in store.orders_for(session_id)]
 
 
 @app.get("/api/history")

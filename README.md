@@ -16,7 +16,7 @@ uvicorn app.main:app --reload
 
 Open `http://127.0.0.1:8000` and select a demo customer. Use `/console` for the reviewer console; the current session is saved in browser local storage for that page. This stage needs no API key. Microphone capture works on localhost or an HTTPS origin.
 
-The browser's **Reset demo** button clears tickets and events for its workspace. The seed command resets the entire selected SQLite database. It uses `support_replay.db` by default and accepts an alternate path through `SUPPORT_REPLAY_DB`. Never put real customer data in this prototype.
+The browser's **Reset demo** button clears tickets, events, and simulated refunds for its workspace. The seed command resets the entire selected SQLite database. It uses `support_replay.db` by default and accepts an alternate path through `SUPPORT_REPLAY_DB`. Never put real customer data in this prototype.
 
 ## Run live browser voice
 
@@ -60,3 +60,5 @@ Fixtures live in `fixtures/seed.json`. The deterministic support rules are in `a
 Watch the [90-second browser recording](docs/walkthrough.mp4), or follow the [scenario guide](docs/SCENARIOS.md) to run the walkthrough yourself. The recording uses scripted caller inputs, local Kokoro, and a deterministic replay gate. The guide also includes commands for microphone checks, the golden datasets, the recorded audio fixtures, and the hosted walkthrough.
 
 See [verification results](docs/VERIFICATION.md) for timing measurements and the hardware used.
+
+The fictional storefront includes paid totals, demo payment methods, return eligibility, and demo refund destinations. See [order and refund scenarios](docs/SCENARIOS.md#order-details-and-demo-refunds).

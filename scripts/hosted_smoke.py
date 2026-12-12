@@ -122,8 +122,8 @@ def verify_boundaries(browser):
     repeated = chat(browser, sid, "Sorry I couldn't hear you.", **selected)
     assert "I was saying" in repeated["answer"] and "December 14" in repeated["answer"] and not repeated["tools"], repeated
     examples = [
-        ("Price.", "don’t have prices"),
-        ("No, no, I meant what is the price of the order.", "don’t have prices"),
+        ("Price.", "₹1,299"),
+        ("No, no, I meant what is the price of the order.", "₹1,299"),
         ("What is my tracking number?", "isn’t available"),
         ("Can you tell me the delivery address?", "isn’t available"),
         ("Which model are you using?", "Support Replay order support assistant"),

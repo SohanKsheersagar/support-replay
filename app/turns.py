@@ -2,12 +2,11 @@
 
 import sqlite3
 
-from app import cases, intent, store, support
+from app import cases, commerce, intent, store, support
 
 FAULTS = ("carrier_timeout", "ticket_write", "ticket_response_lost", "reasoning_unavailable")
 SCOPE = "I can help with order tracking, missing deliveries, and refund review."
 DIRECT_ANSWERS = {
-    "price_unavailable": "I don’t have prices or payment amounts for demo orders.",
     "detail_unavailable": "That detail isn’t available in the demo order records. " + SCOPE,
     "identity": "I’m the Support Replay order support assistant. " + SCOPE,
     "out_of_scope": SCOPE,
@@ -17,17 +16,24 @@ DIRECT_ANSWERS = {
 def run(session_id, text, channel, *, action=None, order_id=None, fault=None, timestamp=None, actor="guided", playbook_policy=None, interpret=True, provider_failure=None):
     session = cases.identity(session_id)
     timestamp = timestamp or cases.now()
+    last_reply = cases.last_reply(session_id) if action in {None, "repeat", "refund_destination"} else {}
     if interpret and not action and fault != "reasoning_unavailable":
-        last_reply = cases.last_reply(session_id)
         action, order_id = intent.route(text, store.orders_for(session_id), order_id, cases.last_issue(session),
                                         last_reply.get("pending_order_action"))
+    if action == "refund_destination":
+        offer = last_reply.get("refund_offer") or last_reply.get("refund") or {}
+        offered_order = offer.get("order_id")
+        mentioned = intent.order_numbers(intent.latest_request(text))
+        matches = (not order_id or order_id == offered_order) and (not mentioned or mentioned == {offered_order})
+        order_id = offered_order if matches else None
     order = store.order_for(session_id, order_id) if order_id else None
     missed_handoff = False
     if order and order["status"] == "delivered":
         missed_handoff = playbook_policy == "delivered_status_only" and action == "missing_delivery"
         if playbook_policy == "any_delivered_order" and action == "tracking":
             action = "missing_delivery"
-    issue = action if action in intent.TOOL_ACTIONS else None
+    issue = ("refund" if action in {"return", "refund_destination"} else
+             action if action in intent.TOOL_ACTIONS else None)
     case_id = cases.contact(session, issue, order_id if order else None, channel, text, timestamp)
     result = {"outcome": "unresolved", "tools": []}
     replacement = cases.replacement_evidence(session, case_id) if case_id and action == "missing_delivery" else None
@@ -35,16 +41,30 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
         result.update(answer="I couldn’t interpret that request. Choose an order and use the guided actions.",
                       failure="reasoning_unavailable", provider_failure=provider_failure)
     elif action == "repeat":
-        previous = cases.last_reply(session_id)
-        recap = support.recap(previous)
+        recap = support.recap(last_reply)
         result.update(answer=recap or "I haven’t shared a reply yet. " + SCOPE,
-                      recap=recap, pending_order_action=previous.get("pending_order_action"))
+                      recap=recap, pending_order_action=last_reply.get("pending_order_action"))
+        for key in ("refund_offer", "refund"):
+            if last_reply.get(key):
+                result[key] = last_reply[key]
+    elif action == "refund_destination" and not order:
+        result.update(answer="Ask for a return for the selected order first, then choose where the demo refund goes.")
     elif action in DIRECT_ANSWERS:
         result.update(answer=DIRECT_ANSWERS[action])
     elif not order_id:
-        result.update(answer="Which order do you mean? Tell me the item or the order number.", pending_order_action=issue)
+        result.update(answer="Which order do you mean? Tell me the item or the order number.", pending_order_action=action)
     elif not order:
         result.update(answer="I can’t find that order in the selected demo account.", failure="order_unavailable")
+    elif action in {"price", "payment", "order_details"}:
+        result.update(commerce.describe(order, action))
+    elif action == "return" or (action == "refund" and order["status"] == "delivered"):
+        result.update(commerce.return_offer(session, order))
+    elif action == "refund_destination":
+        try:
+            result.update(commerce.register_refund(session, order, intent.refund_destination(text)))
+        except sqlite3.Error:
+            result.update(answer="I couldn’t confirm the demo refund. Ask about the same order before trying again.",
+                          failure="refund_unconfirmed")
     elif not action:
         result.update(answer="Would you like tracking, help with a missing parcel, or refund review?")
     elif action == "tracking" and fault == "carrier_timeout":

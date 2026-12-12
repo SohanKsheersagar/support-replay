@@ -44,7 +44,8 @@ function showEvidence(events) {
       element("small", `${event.channel} · ${event.actor} · ${event.skill_version} · ${new Date(event.timestamp).toLocaleString()}`),
       element("p", evidenceText(event)),
     );
-    if (detail.ticket || detail.reference) card.append(element("span", detail.ticket?.id || detail.reference, "ticket-tag"));
+    const reference = detail.ticket?.id || detail.refund?.id || detail.reference;
+    if (reference) card.append(element("span", reference, "ticket-tag"));
     if (detail.tools?.length) {
       const trace = document.createElement("details");
       trace.append(element("summary", "Tool evidence"));

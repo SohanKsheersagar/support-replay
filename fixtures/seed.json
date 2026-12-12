@@ -9,6 +9,7 @@
     {"id": "10422", "customer_id": "priya", "item": "backpack", "status": "processing", "last_event": "Order confirmed · 9:40 a.m.", "updated_at": "2026-12-12T09:40:00+05:30", "eta": null},
     {"id": "20531", "customer_id": "arjun", "item": "headphones", "status": "delayed", "last_event": "Weather disruption at Pune sorting centre · Dec 11, 6:20 p.m.", "updated_at": "2026-12-11T18:20:00+05:30", "eta": null},
     {"id": "20532", "customer_id": "arjun", "item": "charger", "status": "shipped", "last_event": "Departed Hyderabad facility · Dec 12, 8:05 a.m.", "updated_at": "2026-12-12T08:05:00+05:30", "eta": "Dec 14"},
+    {"id": "20533", "customer_id": "arjun", "item": "screen protector", "status": "delivered", "last_event": "Delivery scan recorded · Dec 9, 12:30 p.m.", "updated_at": "2026-12-09T12:30:00+05:30", "eta": null},
     {"id": "30641", "customer_id": "meera", "item": "kitchen appliance", "status": "delivered", "last_event": "Delivery scan recorded · Dec 11, 2:30 p.m.", "updated_at": "2026-12-11T14:30:00+05:30", "eta": null},
     {"id": "30642", "customer_id": "meera", "item": "water bottle", "status": "in transit", "last_event": "Parcel left Chennai facility · Dec 12, 7:55 a.m.", "updated_at": "2026-12-12T07:55:00+05:30", "eta": "Dec 15"}
   ]

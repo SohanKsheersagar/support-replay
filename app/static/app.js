@@ -31,6 +31,8 @@ function selectedOrder() { return $("order").value; }
 
 function renderOrder() {
   const order = orders.find((item) => item.id === selectedOrder());
+  $("order-summary").disabled = !order;
+  $("return").disabled = !order;
   $("tracking").disabled = !order;
   $("missing").disabled = !order;
   if (!order) {
@@ -45,11 +47,16 @@ function renderOrder() {
   status.textContent = order.status;
   status.className = "status";
   $("order-detail").replaceChildren(number, item, status);
+  if (order.details) {
+    const payment = document.createElement("span");
+    payment.textContent = `${order.details.total} paid · ${order.details.payment}`;
+    $("order-detail").append(payment);
+  }
 }
 
 function setBusy(value) {
   busy = value;
-  for (const id of ["start", "switch", "reset", "tracking", "missing", "customer", "order", "chat-text", "chat-send"]) {
+  for (const id of ["start", "switch", "reset", "order-summary", "return", "tracking", "missing", "customer", "order", "chat-text", "chat-send"]) {
     $(id).disabled = value;
   }
   if (!value) renderOrder();
@@ -77,6 +84,7 @@ async function startSession() {
 async function perform(action, text) {
   if (!session || busy) return;
   setBusy(true);
+  $("messages").querySelector(".refund-choices")?.remove();
   addMessage("customer", text);
   try {
     const fault = $("fault").value === "tts_unavailable" ? null : $("fault").value || null;
@@ -89,11 +97,33 @@ async function perform(action, text) {
       }),
     });
     addMessage("agent", result.answer, result.ticket ? "HUMAN HANDOFF" : "");
+    if (result.refund_offer) showRefundChoices();
   } catch (error) {
     addMessage("agent", error.message, "ACTION FAILED");
   } finally {
     setBusy(false);
   }
+}
+
+function showRefundChoices() {
+  const controls = document.createElement("div");
+  controls.className = "refund-choices";
+  controls.setAttribute("role", "group");
+  controls.setAttribute("aria-label", "Demo refund destination");
+  for (const [label, text] of [["Original payment", "Original payment method"], ["Store wallet", "Store wallet"]]) {
+    const button = document.createElement("button");
+    button.className = "quiet";
+    button.textContent = label;
+    button.onclick = () => {
+      if (busy) return;
+      controls.remove();
+      perform(null, text);
+    };
+    controls.append(button);
+  }
+  const messages = $("messages");
+  messages.append(controls);
+  messages.scrollTop = messages.scrollHeight;
 }
 
 async function init() {
@@ -117,6 +147,8 @@ async function init() {
     finally { setBusy(false); }
   });
   $("order").addEventListener("change", renderOrder);
+  $("order-summary").addEventListener("click", () => perform("order_details", `Can you show details for order ${selectedOrder()}?`));
+  $("return").addEventListener("click", () => perform("return", `Can I return order ${selectedOrder()}?`));
   $("tracking").addEventListener("click", () => perform("tracking", `Can you check order ${selectedOrder()}?`));
   $("missing").addEventListener("click", () => perform("missing_delivery", `I never received order ${selectedOrder()}.`));
   $("chat").addEventListener("submit", (event) => {

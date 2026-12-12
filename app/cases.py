@@ -149,6 +149,8 @@ def outcome_history(events):
             if detail.get("ticket"):
                 summary.update(outcome="handed_off", actor=event["actor"], evidence_id=event["id"],
                                replacement_available=detail.get("issue") == "missing_delivery")
+            elif detail.get("refund"):
+                summary.update(outcome="refund_queued", actor=event["actor"], evidence_id=event["id"])
             elif detail.get("outcome") == "resolved" and detail.get("order"):
                 summary.update(outcome="resolved", actor=event["actor"], evidence_id=event["id"])
     return results
@@ -162,6 +164,7 @@ def review(session):
         "verified_ai_resolutions": sum(row["outcome"] == "resolved" and row["actor"] == "ai" for row in summaries),
         "verified_guided_resolutions": sum(row["outcome"] == "resolved" and row["actor"] == "guided" for row in summaries),
         "verified_human_assisted_resolutions": sum(row["actor"] == "human-assisted" for row in summaries),
+        "demo_refunds_queued": sum(row["outcome"] == "refund_queued" for row in summaries),
         "open_handoffs": sum(row["outcome"] == "handed_off" for row in summaries),
         "repeat_contacts": sum(row["repeat_contacts"] for row in summaries),
         "unsupported_resolution_claims": sum(row["unsupported_claims"] for row in summaries),

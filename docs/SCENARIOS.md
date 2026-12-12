@@ -1,6 +1,6 @@
 # Acceptance scenarios
 
-The deterministic fixture mode is available without credentials. The live mode uses the configured OpenAI models and local Kokoro. Clear a browser workspace from **Reset demo** before starting the walkthrough.
+The deterministic fixture mode is available without credentials. Live voice uses the configured speech provider and local Kokoro. Clear a browser workspace from **Reset demo** before starting the walkthrough.
 
 | Scenario | Entry and check |
 | --- | --- |
@@ -10,7 +10,7 @@ The deterministic fixture mode is available without credentials. The live mode u
 | Correction while speaking | In the recorded browser walkthrough, send a different fixture utterance while audio plays. The browser stops the old audio and begins a fresh response. See `corrected-dispute` for the text behavior. |
 | Repeat contact and human follow-up | Start a fresh Meera session, ask about the same missing parcel in chat, and confirm a replacement from the reviewer console. See `dispute-cross-channel`. |
 | Ticket status alone | `python -m pytest -q tests/test_cases.py` confirms a ticket status update is insufficient evidence of resolution. |
-| Refund requested versus declined | Chat about a refund or run the golden cases `refund-declined`, `refund-review`, and `corrected-refund`. The store routes genuine refund requests for review. |
+| Refund requested versus declined | Run the golden cases `refund-declined`, `refund-review`, and `corrected-refund`. An explicit request for a refund on an order still in transit can go to a human for review. |
 | Ambiguous order and spoken ID | With no selected order, ask where “my order” is. Then give the order as spoken digits. See `ambiguous-order` and `python -m scripts.audio_check --case spoken-id`. |
 | Account switch and ownership | Switch from Priya to Arjun and ask for order 10421. See `other-account` in the held-out split. The console still lists prior sessions from this workspace. |
 | No API key | Open the storefront and perform a guided action. The app shows Guided support and offers chat. |
@@ -84,9 +84,19 @@ Select Arjun and his charger, then ask the following in a single call or chat.
 | --- | --- |
 | “Can I know where the order is?” | Checks the carrier and gives the charger's verified status. |
 | “Sorry, I couldn't hear you.” | Recaps the saved reply in spoken language without a new lookup. |
-| “Price.” Then “No, I meant the price of the order.” | Says the demo has no prices or payment amounts. No carrier or ticket tool runs. |
+| “Price.” Then “No, I meant the price of the order.” | Quotes the charger's recorded price of ₹1,299. No carrier or ticket tool runs. |
 | “What is my tracking number?” or “Can you tell me the delivery address?” | Explains that the detail is unavailable. |
 | “Which model are you using?” or “What is DSA?” | Explains the support role or returns to supported topics. |
 | “Track order 10421” or “Track order 99999.” | Gives the same unavailable-order response for a foreign or nonexistent order. |
 
 The exact reported conversation and other edge cases can be exercised through the configured app with `python -m scripts.hosted_smoke --boundaries`. The run uses a temporary workspace and checks that the unsupported requests create no cases, tickets, or carrier lookups.
+
+## Order details and demo refunds
+
+| Scenario | Try it |
+| --- | --- |
+| Check the order total | Select Arjun's charger and ask “How much did I pay?” The app gives ₹1,299 and the fictional card label. |
+| Eligible return | Select Meera's kitchen appliance and ask “Can I return my kitchen appliance?” The agent offers a ₹5,499 demo refund to the original payment method or store wallet. |
+| Choose the destination | Say “Yes, put it in my wallet” or “Original payment method.” The app queues a simulated refund and returns an RF reference. Repeat from a fresh session in the same browser to see the same reference. |
+| Ineligible return | Select Arjun's delivered screen protector and ask to return it. The app explains that it was final sale. Ask to return the shipped charger to hear that a return is unavailable until delivery. |
+| Missing parcel | Report the kitchen appliance as missing before asking for a return. The app routes the missing delivery for review. It does not open a self-service refund while that report exists. |

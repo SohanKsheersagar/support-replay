@@ -10,6 +10,7 @@ _pipeline = None
 
 
 def phrases(text):
+    text = re.sub(r"₹([\d,]+(?:\.\d{2})?)", r"\1 rupees", text)
     for sentence in re.split(r"(?<=[!?])\s+|(?<=[.])\s+(?=[A-Z])", text):
         words = sentence.split()
         for index in range(0, len(words), 18):

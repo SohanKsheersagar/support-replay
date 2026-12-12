@@ -25,7 +25,7 @@ def ask(browser, sid, text, selected="20532"):
     return response.json()
 
 
-def test_user_sequence_repeats_without_lookup_and_admits_missing_price(browser):
+def test_user_sequence_repeats_without_lookup_and_quotes_seeded_price(browser):
     sid = start(browser)
     first = ask(browser, sid, "Can I know where the order is?")
     assert first["order"]["id"] == "20532" and "Dec 14" in first["answer"]
@@ -36,7 +36,7 @@ def test_user_sequence_repeats_without_lookup_and_admits_missing_price(browser):
     assert repeated["tools"] == [] and repeated["case_id"] is None
     for text in ("Price.", "No, no, I meant what is the price of the order."):
         price = ask(browser, sid, text)
-        assert "don’t have prices" in price["answer"]
+        assert "₹1,299" in price["answer"]
         assert price["tools"] == [] and price["case_id"] is None
     assert [row["event_type"] for row in store.history(sid)] == ["status_checked"]
 
@@ -96,7 +96,7 @@ def test_scripted_browser_voice_speaks_price_boundary_without_tracking(browser, 
         assert socket.receive_json()["type"] == "transcribing"
         assert socket.receive_json()["type"] == "transcript"
         reply = socket.receive_json()
-        assert "don’t have prices" in reply["text"] and reply["tool_backed"] is False
+        assert "₹1,299" in reply["text"] and reply["tool_backed"] is False
         assert socket.receive_bytes()[4:] == b"\x00\x00" * 480
         while (packet := socket.receive()).get("bytes"):
             pass

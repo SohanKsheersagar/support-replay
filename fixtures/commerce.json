@@ -1,0 +1,12 @@
+{
+  "demo_date": "2026-12-12",
+  "orders": {
+    "10421": {"placed_on": "2026-12-09", "paid_paise": 349900, "payment": "card ending in 1042", "returnable": true},
+    "10422": {"placed_on": "2026-12-12", "paid_paise": 189900, "payment": "UPI", "returnable": true},
+    "20531": {"placed_on": "2026-12-07", "paid_paise": 399900, "payment": "UPI", "returnable": true},
+    "20532": {"placed_on": "2026-12-11", "paid_paise": 129900, "payment": "card ending in 2053", "returnable": true},
+    "20533": {"placed_on": "2026-12-07", "paid_paise": 49900, "payment": "UPI", "returnable": false},
+    "30641": {"placed_on": "2026-12-06", "paid_paise": 549900, "payment": "card ending in 3064", "returnable": true},
+    "30642": {"placed_on": "2026-12-10", "paid_paise": 79900, "payment": "UPI", "returnable": true}
+  }
+}

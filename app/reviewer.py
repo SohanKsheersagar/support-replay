@@ -14,7 +14,7 @@ class TurnRequest(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
     order_id: str | None = Field(default=None, max_length=16)
     channel: Literal["guided", "chat"] = "chat"
-    action: Literal["tracking", "missing_delivery", "refund"] | None = None
+    action: Literal["tracking", "missing_delivery", "refund", "return", "order_details"] | None = None
     use_playbook: bool = False
     fault: Literal["carrier_timeout", "ticket_write", "ticket_response_lost", "reasoning_unavailable"] | None = None
 
