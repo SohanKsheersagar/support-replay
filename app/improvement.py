@@ -37,7 +37,7 @@ def propose(session, fixture=None):
         version = f"draft-{candidate_id}"
     with store.connect() as db:
         db.execute(
-            "INSERT INTO candidates VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
+            "INSERT INTO candidates(id, workspace_id, session_id, base, version, status, evidence) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (candidate_id, session["workspace_id"], session["id"], session["skill_version"], version,
              "drafting" if pending else "proposed", json.dumps(evidence)),
         )
@@ -77,8 +77,9 @@ def find(workspace_id, candidate_id):
 
 
 def list_candidates(session):
+    sequence = "sequence" if store.database_url() else "rowid"
     with store.connect() as db:
-        rows = db.execute("SELECT id FROM candidates WHERE session_id=? ORDER BY rowid DESC LIMIT 10",
+        rows = db.execute(f"SELECT id FROM candidates WHERE session_id=? ORDER BY {sequence} DESC LIMIT 10",
                           (session["id"],)).fetchall()
     return [find(session["workspace_id"], row["id"]) for row in rows]
 

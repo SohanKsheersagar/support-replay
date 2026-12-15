@@ -62,7 +62,7 @@ def active(db, workspace_id):
              AND json_extract(c.report, '$.provider')=? AND json_extract(c.report, '$.model')=?
              AND json_extract(c.report, '$.routing')=?))
            ORDER BY r.id DESC LIMIT 1""",
-        (workspace_id, hosted.provider() is not None, hosted.provider(), hosted.reasoning_model(), LIVE_ROUTING),
+        (workspace_id, int(hosted.provider() is not None), hosted.provider(), hosted.reasoning_model(), LIVE_ROUTING),
     ).fetchone()
     return row["version"] if row else BASELINE
 

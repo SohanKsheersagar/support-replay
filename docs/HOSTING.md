@@ -1,6 +1,6 @@
 # Host a reviewer demo
 
-Use one HTTPS web service. A reviewer opens its link and grants microphone access in their browser. The server sends speech to the configured transcription API, sends the resulting text to the configured chat model, and stores case state in SQLite. Reviewers need no model installation or API key. The lightweight Docker image uses browser speech synthesis. Local voice installations use Kokoro.
+Use one HTTPS web service. A reviewer opens its link and grants microphone access in their browser. The server sends speech to the configured transcription API and sends the resulting text to the configured chat model. Reviewers need no model installation or API key. The Vercel container uses Kokoro and Neon PostgreSQL. The lightweight Render image uses browser speech synthesis and SQLite by default.
 
 ## Choose chat and transcription
 
@@ -32,4 +32,13 @@ Groq's free plan includes GPT-OSS 20B and Whisper Large V3 Turbo. With Groq sele
 
 Render supports WebSockets and provides HTTPS. Free web services sleep when idle and lose local SQLite state on restart. An always-on instance and persistent disk are paid. [Render WebSockets](https://render.com/docs/websocket) · [Free service limits](https://render.com/docs/free) · [Persistent disks](https://render.com/docs/disks)
 
-Vercel supports WebSockets on Fluid Compute. A Vercel deployment of this app needs shared storage for its reviewer state because Functions have temporary scratch space. [Python WebSockets on Vercel](https://vercel.com/i/wsgi-vs-asgi) · [Vercel filesystem support](https://vercel.com/docs/functions/runtimes#file-system-support)
+## Deploy on Vercel with Neon
+
+1. Deploy using `Dockerfile.vercel` on the Vercel Container runtime. Keep Fluid Compute enabled and set `PORT=3000`. The image includes the Kokoro model and voice files and runs inference on the CPU.
+2. Connect a dedicated Neon database and supply the pooled connection string as `DATABASE_URL`. The first boot loads the synthetic fixtures. Live sessions, case events, tickets, and reviewer approvals persist in Neon. Development replay still uses a disposable SQLite database for each case.
+3. Set production secrets for the chat and transcription providers. For the Gemini and Groq profile, set `SUPPORT_REPLAY_CHAT_PROVIDER=gemini`, `SUPPORT_REPLAY_CHAT_MODEL=gemini-3.5-flash-lite`, and `SUPPORT_REPLAY_TRANSCRIPTION_PROVIDER=groq`. Use the default `SUPPORT_REPLAY_TTS=kokoro` from the container.
+4. Test a live call and the reviewer console from the public HTTPS URL. The call caps at 180 seconds or 30 turns. With Neon configured, every instance shares the deployment budgets, including 30 live call starts and 120 live reasoning requests per hour.
+
+Vercel routes the app’s WebSocket on Fluid Compute. The database runs separately from the container. [Container deployment guide](https://vercel.com/kb/guide/docker) · [Vercel WebSockets](https://vercel.com/changelog/websocket-support-is-now-generally-available)
+
+To exercise the PostgreSQL path locally, install `psycopg[binary,pool]` and run `SUPPORT_REPLAY_TEST_POSTGRES_URL=... python -m pytest tests/test_postgres.py` against a disposable UTF-8 database.

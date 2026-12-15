@@ -1,7 +1,5 @@
 """Shared guided, chat, voice and replay turn handler."""
 
-import sqlite3
-
 from app import cases, commerce, intent, store, store_policy, support
 
 FAULTS = ("carrier_timeout", "ticket_write", "ticket_response_lost", "reasoning_unavailable")
@@ -95,7 +93,7 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
     elif action == "refund_destination":
         try:
             result.update(commerce.register_refund(session, order, destination or intent.refund_destination(text), timestamp))
-        except sqlite3.Error:
+        except store.DATABASE_ERRORS:
             result.update(answer="I couldn’t confirm the demo refund. Ask about the same order before trying again.",
                           failure="refund_unconfirmed")
     elif not action:
@@ -168,11 +166,11 @@ def handoff(session, order, action, fault):
         result = support.handoff(session["id"], order_id, action)
         if fault == "ticket_response_lost":
             raise TimeoutError("Demo ticket confirmation lost")
-    except (sqlite3.Error, TimeoutError):
+    except (*store.DATABASE_ERRORS, TimeoutError):
         key = support.operation_key(session["id"], order_id, action)
         try:
             committed = store.committed_ticket(session, order_id, action, key)
-        except sqlite3.Error:
+        except store.DATABASE_ERRORS:
             committed = None
         if not committed:
             return {"answer": "I can’t confirm that support received the ticket. Try again to check.",

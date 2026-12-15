@@ -160,7 +160,7 @@ def register_refund(session, order, destination, as_of=None):
         if denial:
             return {"answer": denial, "outcome": "unresolved"}
         refund_id = "RF-" + uuid.uuid4().hex[:8].upper()
-        db.execute("INSERT INTO refunds VALUES (?, ?, ?, ?, ?, ?, datetime('now'))",
+        db.execute("INSERT INTO refunds VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)",
                    (refund_id, session["workspace_id"], session["customer_id"], order["id"],
                     record["paid_paise"], destination))
         return refund_reply(existing(db, session, order["id"]), record, created=True)

@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS case_events(
 CREATE INDEX IF NOT EXISTS case_events_session_history ON case_events(session_id, id);
 CREATE TABLE IF NOT EXISTS conversation_summaries(
     session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
-    through_event_id INTEGER NOT NULL REFERENCES case_events(id) ON DELETE CASCADE,
+    through_event_id BIGINT NOT NULL REFERENCES case_events(id) ON DELETE CASCADE,
     summary TEXT NOT NULL
 );
 """
@@ -92,14 +92,15 @@ def last_reply(session_id):
 
 
 def back_office(session, case_id, timestamp=None):
+    latest = "t.created_at DESC, t.id" if store.database_url() else "t.rowid"
     with store.connect() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute(
-            """SELECT c.order_id, t.id ticket_id, t.status FROM cases c
+            f"""SELECT c.order_id, t.id ticket_id, t.status FROM cases c
                JOIN tickets t ON t.workspace_id = c.workspace_id AND t.customer_id = c.customer_id
                  AND t.order_id = c.order_id AND t.issue_type = c.issue
                WHERE c.id = ? AND c.workspace_id = ? AND c.customer_id = ? AND c.issue = 'missing_delivery'
-               ORDER BY t.rowid DESC LIMIT 1""",
+               ORDER BY {latest} DESC LIMIT 1""",
             (case_id, session["workspace_id"], session["customer_id"]),
         ).fetchone()
         if not row:
@@ -190,10 +191,11 @@ def last_case(session):
 
 
 def workspace_sessions(workspace_id):
+    latest = "s.created_at DESC, s.id" if store.database_url() else "s.rowid"
     with store.connect() as db:
         rows = db.execute(
-            """SELECT s.id, c.name, s.skill_version FROM sessions s JOIN customers c ON c.id = s.customer_id
-               WHERE s.workspace_id = ? ORDER BY s.rowid DESC LIMIT 30""",
+            f"""SELECT s.id, c.name, s.skill_version FROM sessions s JOIN customers c ON c.id = s.customer_id
+               WHERE s.workspace_id = ? ORDER BY {latest} DESC LIMIT 30""",
             (workspace_id,),
         )
         return [dict(row) for row in rows]

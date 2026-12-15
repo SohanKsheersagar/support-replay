@@ -6,15 +6,24 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
-from app import playbooks
+from app import playbooks, postgres
 
 DB_PATH = Path(os.getenv("SUPPORT_REPLAY_DB", "support_replay.db"))
 REPLAY_DB = ContextVar("replay_db", default=None)
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "seed.json"
+DATABASE_ERRORS = (sqlite3.Error,) + postgres.ERRORS
+
+
+def database_url():
+    return None if REPLAY_DB.get() else os.getenv("DATABASE_URL")
 
 
 @contextmanager
 def connect():
+    if url := database_url():
+        with postgres.connect(url) as db:
+            yield db
+        return
     db = sqlite3.connect(REPLAY_DB.get() or DB_PATH)
     try:
         db.row_factory = sqlite3.Row
@@ -28,7 +37,13 @@ def connect():
 def initialize(reset=False):
     from app import cases, commerce
 
+    remote = bool(database_url())
+    if remote and reset:
+        raise ValueError("Full database reset is only supported with local SQLite.")
     with connect() as db:
+        if remote:
+            db.execute("BEGIN IMMEDIATE")
+            db.executescript(postgres.SCHEMA)
         if reset:
             db.execute("DROP TABLE IF EXISTS conversation_summaries")
             db.executescript("DROP TABLE IF EXISTS candidate_drafts; DROP TABLE IF EXISTS candidates; DROP TABLE IF EXISTS releases; DROP TABLE IF EXISTS case_events; DROP TABLE IF EXISTS cases; DROP TABLE IF EXISTS events; DROP TABLE IF EXISTS tickets; DROP TABLE IF EXISTS refunds; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS orders; DROP TABLE IF EXISTS customers;")
@@ -40,10 +55,13 @@ def initialize(reset=False):
             CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), customer_id TEXT NOT NULL REFERENCES customers(id), order_id TEXT, ticket_id TEXT, event_type TEXT NOT NULL, source TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL);
         """)
         db.executescript(cases.SCHEMA + playbooks.SCHEMA + commerce.SCHEMA)
+        if remote:
+            db.execute("ALTER TABLE candidates ADD COLUMN IF NOT EXISTS sequence BIGINT GENERATED ALWAYS AS IDENTITY")
         seed = json.loads(FIXTURES.read_text())
-        db.executemany("INSERT OR IGNORE INTO customers VALUES (?, ?)", [(c["id"], c["name"]) for c in seed["customers"]])
+        db.executemany("INSERT INTO customers VALUES (?, ?) ON CONFLICT (id) DO NOTHING",
+                       [(c["id"], c["name"]) for c in seed["customers"]])
         fields = ("id", "customer_id", "item", "status", "last_event", "updated_at", "eta")
-        db.executemany("INSERT OR IGNORE INTO orders VALUES (?, ?, ?, ?, ?, ?, ?)",
+        db.executemany("INSERT INTO orders VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
                        [tuple(order[key] for key in fields) for order in seed["orders"]])
 
 
@@ -53,13 +71,15 @@ def customers():
 
 
 def create_session(customer_id, workspace_id):
+    from app import cases
+
     with connect() as db:
         if not db.execute("SELECT 1 FROM customers WHERE id=?", (customer_id,)).fetchone():
             raise ValueError("Unknown demo customer")
         session_id = str(uuid.uuid4())
         db.execute(
-            "INSERT INTO sessions(id, workspace_id, customer_id, created_at, skill_version) VALUES (?, ?, ?, datetime('now'), ?)",
-            (session_id, workspace_id, customer_id, playbooks.active(db, workspace_id)),
+            "INSERT INTO sessions(id, workspace_id, customer_id, created_at, skill_version) VALUES (?, ?, ?, ?, ?)",
+            (session_id, workspace_id, customer_id, cases.now(), playbooks.active(db, workspace_id)),
         )
         return session_id
 
@@ -95,7 +115,7 @@ def event(session_id, customer_id, order_id, event_type, source, detail, ticket_
 def insert_event(db, session_id, customer_id, order_id, event_type, source, detail, ticket_id):
     db.execute(
         """INSERT INTO events(session_id, customer_id, order_id, ticket_id, event_type, source, detail, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))""",
+           VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)""",
         (session_id, customer_id, order_id, ticket_id, event_type, source, detail),
     )
 
@@ -110,7 +130,7 @@ def create_ticket(session_id, order_id, issue_type, summary, idempotency_key):
         ).fetchone()
         if not identity:
             raise ValueError("Order is not available to this demo customer")
-        customer_id, workspace_id = identity
+        customer_id, workspace_id = identity["customer_id"], identity["workspace_id"]
         prior = db.execute(
             """SELECT * FROM tickets WHERE workspace_id = ? AND customer_id = ? AND order_id = ?
                AND issue_type = ? AND (status = 'open' OR idempotency_key = ?) LIMIT 1""",
@@ -122,7 +142,7 @@ def create_ticket(session_id, order_id, issue_type, summary, idempotency_key):
             return dict(prior), False
         ticket_id = "SR-" + uuid.uuid4().hex[:8].upper()
         db.execute(
-            "INSERT INTO tickets VALUES (?, ?, ?, ?, ?, ?, ?, 'open', datetime('now'))",
+            "INSERT INTO tickets VALUES (?, ?, ?, ?, ?, ?, ?, 'open', CURRENT_TIMESTAMP)",
             (ticket_id, workspace_id, customer_id, order_id, issue_type, summary, idempotency_key),
         )
         insert_event(db, session_id, customer_id, order_id, "ticket_created", "browser", summary, ticket_id)
@@ -139,6 +159,7 @@ def reset_workspace(session_id):
     if not workspace_id:
         raise ValueError("Demo session not found")
     with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
         db.execute("DELETE FROM case_events WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id=?)", (workspace_id,))
         db.execute("DELETE FROM cases WHERE workspace_id=?", (workspace_id,))
         db.execute("DELETE FROM events WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id=?)", (workspace_id,))

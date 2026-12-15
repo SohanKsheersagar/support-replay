@@ -8,7 +8,7 @@ from time import perf_counter
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 
-from app import limits, playbooks, providers, speech, transcription
+from app import limits, playbooks, providers, speech, store, transcription
 from app.access import require_session
 from app.voice_turn import answer, measure, record
 
@@ -172,7 +172,9 @@ async def voice(browser: WebSocket, session_id: str):
     if not fixture:
         try:
             limits.require("live_voice", browser.client.host if browser.client else "unknown", 5)
-        except HTTPException:
+            if store.database_url():
+                await asyncio.to_thread(limits.require, "voice_calls", "deployment", 30, 3600)
+        except (HTTPException, *store.DATABASE_ERRORS):
             await browser.send_json({"type": "unavailable", "reason": "Demo call limit reached. Continue in chat."})
             await browser.close()
             return

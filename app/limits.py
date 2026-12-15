@@ -1,4 +1,4 @@
-"""Small request budgets for the single-process demo."""
+"""Request budgets for the local demo and its shared hosted deployment."""
 
 from collections import OrderedDict, deque
 from threading import Lock
@@ -6,8 +6,11 @@ from time import monotonic
 
 from fastapi import HTTPException
 
+from app import store
+
 _WINDOWS = OrderedDict()
 _LOCK = Lock()
+LIMIT_MESSAGE = "Demo request limit reached. Wait a minute and try again."
 
 
 def live_reasoning():
@@ -15,6 +18,16 @@ def live_reasoning():
 
 
 def require(scope, key, budget, seconds=60):
+    if key == "deployment" and store.database_url():
+        with store.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM request_budgets WHERE scope=? AND requested_at <= CURRENT_TIMESTAMP - make_interval(secs => ?)",
+                       (scope, seconds))
+            used = db.execute("SELECT count(*) AS used FROM request_budgets WHERE scope=?", (scope,)).fetchone()
+            if used["used"] >= budget:
+                raise HTTPException(429, LIMIT_MESSAGE)
+            db.execute("INSERT INTO request_budgets VALUES (?, CURRENT_TIMESTAMP)", (scope,))
+        return
     now = monotonic()
     with _LOCK:
         bucket = _WINDOWS.setdefault((scope, key), deque())
@@ -24,5 +37,5 @@ def require(scope, key, budget, seconds=60):
         while bucket and now - bucket[0] >= seconds:
             bucket.popleft()
         if len(bucket) >= budget:
-            raise HTTPException(429, "Demo request limit reached. Wait a minute and try again.")
+            raise HTTPException(429, LIMIT_MESSAGE)
         bucket.append(now)
