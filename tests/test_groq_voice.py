@@ -1,10 +1,12 @@
 import io
 import wave
+from threading import Event
+from time import perf_counter
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import groq_voice, hosted, providers, speech, store
+from app import cases, gemini, groq_voice, hosted, providers, speech, store, voice_turn
 from app.main import app
 
 
@@ -15,8 +17,8 @@ def test_wav_transport_uses_browser_pcm():
         assert audio.readframes(480) == pcm
 
 
-@pytest.mark.parametrize("unavailable", [False, True])
-def test_one_groq_key_handles_chat_and_committed_browser_audio(tmp_path, monkeypatch, unavailable):
+@pytest.mark.parametrize("failure", [None, "transcription", "deadline", "incomplete"])
+def test_one_groq_key_handles_chat_and_committed_browser_audio(tmp_path, monkeypatch, failure):
     monkeypatch.setenv("GROQ_API_KEY", "test-key")
     monkeypatch.setenv("SUPPORT_REPLAY_CHAT_PROVIDER", "groq")
     monkeypatch.setenv("SUPPORT_REPLAY_TRANSCRIPTION_PROVIDER", "groq")
@@ -25,17 +27,26 @@ def test_one_groq_key_handles_chat_and_committed_browser_audio(tmp_path, monkeyp
     store.initialize()
     monkeypatch.setattr(speech, "warm", lambda: None)
     monkeypatch.setattr(speech, "render", lambda _: b"\x00\x00" * 480)
-    monkeypatch.setattr(providers, "decide", lambda *_: {
-        "action": "tracking", "order_id": "10421", "model_first_ms": 3.0,
-    })
+    release = Event()
+    if failure == "deadline":
+        monkeypatch.setattr(voice_turn, "REASONING_TIMEOUT_SECONDS", 0.05)
+
+    def decide(*_):
+        if failure == "deadline":
+            release.wait(timeout=1)
+        if failure == "incomplete":
+            gemini.read_stream(['data: {"candidates":[{"finishReason":"MAX_TOKENS"}]}'], perf_counter())
+        return {"action": "tracking", "order_id": "10421", "model_first_ms": 3.0}
+
+    monkeypatch.setattr(providers, "decide", decide)
     assert hosted.speech_model() == "whisper-large-v3-turbo"
     observed = []
 
     async def transcribe(pcm):
         observed.append(pcm)
-        if unavailable:
+        if failure == "transcription":
             raise ValueError("test transcription failure")
-        return "Track my running shoes"
+        return "Hello, how are you?" if failure else "Track my running shoes"
 
     monkeypatch.setattr(groq_voice, "transcribe", transcribe)
     pcm = b"\x10\x00" * 480
@@ -51,11 +62,18 @@ def test_one_groq_key_handles_chat_and_committed_browser_audio(tmp_path, monkeyp
             assert not observed
             socket.send_json({"type": "commit"})
             assert socket.receive_json()["type"] == "transcribing"
-            if unavailable:
+            if failure == "transcription":
                 assert socket.receive_json()["type"] == "unavailable"
             else:
-                assert socket.receive_json()["text"] == "Track my running shoes"
-                assert "4–7 p.m." in socket.receive_json()["text"]
+                transcript = socket.receive_json()["text"]
+                reply = socket.receive_json()["text"]
+                if failure:
+                    assert transcript == "Hello, how are you?"
+                    assert reply == "Live support is having trouble responding. Please try again in a moment."
+                    release.set()
+                else:
+                    assert transcript == "Track my running shoes"
+                    assert "4–7 p.m." in reply
                 assert socket.receive_bytes()[4:] == b"\x00\x00" * 480
                 while (packet := socket.receive()).get("bytes"):
                     pass
@@ -63,3 +81,10 @@ def test_one_groq_key_handles_chat_and_committed_browser_audio(tmp_path, monkeyp
                 socket.send_json({"type": "end"})
                 assert socket.receive_json()["type"] == "ended"
             assert observed == [pcm * 8]
+    if failure in {"deadline", "incomplete"}:
+        events = cases.evidence(cases.identity(session["session_id"]))
+        result = next(event["detail"] for event in events if event["kind"] == "reply")
+        timing = next(event["detail"] for event in events if event["kind"] == "turn_timing")
+        reason = "provider timed out (TimeoutError)" if failure == "deadline" else "provider stopped early (MAX_TOKENS)"
+        assert result["provider_failure"] == reason and not result["tools"]
+        assert timing["reasoning_ms"] >= 0 and "model_first_ms" not in timing

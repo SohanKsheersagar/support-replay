@@ -6,6 +6,8 @@ import re
 from functools import partial
 from time import monotonic, perf_counter, sleep
 
+import httpx
+
 from app import cases, chat_models, conversation, gemini, hosted, limits, playbooks, store, turns
 from app.conversation import TOOLS
 
@@ -145,6 +147,17 @@ def replay_decide(session, text, order_id):
             sleep(delay)
 
 
+def failure_reason(error):
+    status = getattr(error, "status_code", None) or getattr(getattr(error, "response", None), "status_code", None)
+    if status:
+        return f"provider HTTP {status}"
+    if isinstance(error, (TimeoutError, httpx.TimeoutException)):
+        return f"provider timed out ({type(error).__name__})"
+    if isinstance(error, gemini.IncompleteReply) and re.fullmatch(r"[A-Z_]{1,40}", error.finish_reason or ""):
+        return f"provider stopped early ({error.finish_reason})"
+    return f"provider returned no usable decision ({type(error).__name__})"
+
+
 def live_turn(session, text, channel, order_id=None, fault=None, timestamp=None, version=None, draft_text=None,
               retry_rate_limit=False):
     try:
@@ -153,9 +166,7 @@ def live_turn(session, text, channel, order_id=None, fault=None, timestamp=None,
         interpret = replay_decide if retry_rate_limit else decide
         proposal = interpret(session, text, order_id)
     except Exception as exc:
-        status = getattr(getattr(exc, "response", None), "status_code", None)
-        reason = f"provider HTTP {status}" if status else "provider returned no usable decision"
         return turns.run(session["id"], text, channel, order_id=order_id, fault="reasoning_unavailable",
-                         timestamp=timestamp, actor="ai", provider_failure=reason)
+                         timestamp=timestamp, actor="ai", provider_failure=failure_reason(exc))
     return execute(session, text, channel, proposal, fault, timestamp, version, draft_text,
                    conversational=not retry_rate_limit)

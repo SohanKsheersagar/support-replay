@@ -25,10 +25,11 @@ function evidenceText(event) {
     return `${detail.name.replaceAll("_", " ")}: ${detail.ms} ms · ${detail.fixture ? "fixture" : "live"}`;
   }
   if (event.kind === "turn_timing") {
-    return ["transcription_ms", "model_first_ms", "tool_ms", "first_tts_ms"]
+    return ["transcription_ms", "model_first_ms", "reasoning_ms", "tool_ms", "first_tts_ms"]
       .filter((key) => Number.isFinite(detail[key]))
       .map((key) => `${key.replace(/_ms$/, "").replaceAll("_", " ")}: ${detail[key]} ms`).join(" · ");
   }
+  if (detail.provider_failure) return `${detail.answer || ""} (${detail.provider_failure})`;
   return detail.answer || detail.text || (detail.previous_channel ? `Follow-up from ${detail.previous_channel}` : "");
 }
 

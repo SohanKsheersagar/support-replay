@@ -6,6 +6,8 @@ from time import perf_counter
 
 from app import cases, playbooks, providers, speech, store, turns
 
+REASONING_TIMEOUT_SECONDS = 6
+
 
 def record(session, kind, detail):
     with store.connect() as db:
@@ -24,19 +26,25 @@ async def answer(call, turn, order_id, text, committed, fault):
     started = perf_counter()
     timing = {"transcription_ms": round((started - committed) * 1000, 1), "fixture": call.fixture, "turn": turn}
     proposal = None
+    provider_failure = None
     if not call.fixture:
         try:
-            proposal = await asyncio.wait_for(asyncio.to_thread(providers.decide, call.session, text, order_id), 10)
+            proposal = await asyncio.wait_for(asyncio.to_thread(providers.decide, call.session, text, order_id),
+                                              REASONING_TIMEOUT_SECONDS)
             timing["model_first_ms"] = proposal["model_first_ms"]
-        except Exception:
+        except Exception as error:
             fault = "reasoning_unavailable"
+            provider_failure = providers.failure_reason(error)
+        finally:
+            timing["reasoning_ms"] = round((perf_counter() - started) * 1000, 1)
     tool_start = perf_counter()
     if proposal:
         outcome = await asyncio.to_thread(providers.execute, call.session, text, "voice", proposal)
     else:
         policy = playbooks.policy(call.session["skill_version"]) if call.fixture else None
         outcome = await asyncio.to_thread(turns.run, call.session["id"], text, "voice", order_id=order_id,
-                                          fault=fault, playbook_policy=policy)
+                                          fault=fault, playbook_policy=policy, provider_failure=provider_failure,
+                                          actor="guided" if call.fixture else "ai")
     timing["tool_ms"] = round((perf_counter() - tool_start) * 1000, 1)
     timing["tool_backed"] = bool(outcome["tools"])
     if turn != call.generation:

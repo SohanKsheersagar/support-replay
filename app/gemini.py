@@ -17,6 +17,12 @@ class Reply:
     first_ms: float | None
 
 
+class IncompleteReply(ValueError):
+    def __init__(self, finish_reason):
+        super().__init__("Gemini stream did not complete normally")
+        self.finish_reason = finish_reason
+
+
 def generate(model, instructions, messages, max_tokens, tools=()):
     headers = {"x-goog-api-key": os.environ["GEMINI_API_KEY"]}
     body = {
@@ -59,5 +65,5 @@ def read_stream(lines, started):
                 elif part.get("text"):
                     text.append(part["text"])
     if finish != "STOP":
-        raise ValueError("Gemini stream did not complete normally")
+        raise IncompleteReply(finish)
     return Reply("".join(text), call, first_ms)

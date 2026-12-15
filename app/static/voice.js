@@ -144,7 +144,10 @@ export class VoiceSession {
       this.partial = event.replace ? event.text : (this.partial || "") + event.text;
       this.state(`Transcribing… ${this.partial}`);
     }
-    if (event.type === "transcript") this.transcript("customer", event.text);
+    if (event.type === "transcript") {
+      this.transcript("customer", event.text);
+      this.state("Preparing reply…");
+    }
     if (event.type === "reply") {
       this.toolBacked = event.tool_backed;
       this.transcript("agent", event.text);

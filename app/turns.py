@@ -45,7 +45,7 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
     result = {"outcome": "unresolved", "tools": []}
     replacement = cases.replacement_evidence(session, case_id) if case_id and action == "missing_delivery" else None
     if fault == "reasoning_unavailable":
-        result.update(answer="I couldn’t interpret that request. Choose an order and use the guided actions.",
+        result.update(answer="Live support is having trouble responding. Please try again in a moment.",
                       failure="reasoning_unavailable", provider_failure=provider_failure)
     elif action == "repeat":
         recap = support.recap(last_reply, timestamp)
