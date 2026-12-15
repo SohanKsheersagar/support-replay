@@ -113,14 +113,17 @@ def compare(workspace_id, candidate_id, fixture_failure=False):
             raise RuntimeError("Demo fixture: replay unavailable")
         corpus = replay.load("development")
         live = providers.live_enabled() and candidate["version"] != "overbroad-1"
-        if candidate["version"].startswith("draft-") and not live:
-            raise RuntimeError("Live model replay is unavailable. Reconnect the configured provider and retry.")
+        if candidate["version"].startswith("draft-"):
+            if not live:
+                raise RuntimeError("Live model replay is unavailable. Reconnect the configured provider and retry.")
+            if not playbooks.draft_policy(playbooks.load(candidate["version"])):
+                raise RuntimeError("Analyze the failed turn again to draft a playbook with a delivery dispute action.")
         baseline = evaluate(corpus, candidate["base"], live)
         revision = evaluate(corpus, candidate["version"], live)
         trigger = normalize(candidate["evidence"]["customer"]["detail"]["text"])
         targets = {case["id"] for case in corpus if case["category"] == "dispute"
                    and all(normalize(step.get("text", "")) != trigger for step in case["steps"])}
-        missed = {row["id"] for row in baseline if not row["passed"]}
+        missed = {row["id"] for row in baseline if any(turn.get("failure") == "missed_handoff" for turn in row["steps"])}
         fixed = {row["id"] for row in revision if row["passed"]}
         fixes_target = bool(targets & missed & fixed)
         passed = fixes_target and all(row["passed"] for row in revision)
@@ -129,11 +132,11 @@ def compare(workspace_id, candidate_id, fixture_failure=False):
                   "model": providers.reasoning_model() if live else "fixture-parser", "fixes_target": fixes_target,
                   "base_version": candidate["base"], "candidate_version": candidate["version"],
                   "baseline": score(baseline), "revision": score(revision)}
-        rate_limited = any(
-            turn.get("provider_failure") == "provider HTTP 429"
+        provider_failed = any(
+            turn.get("provider_failure")
             for row in baseline + revision for turn in row["steps"]
         )
-        status = "passed" if passed else ("failed" if rate_limited else "rejected")
+        status = "failed" if provider_failed else "passed" if passed else "rejected"
     except Exception as exc:
         report, status = {"error": str(exc)}, "failed"
     with store.connect() as db:
@@ -142,13 +145,14 @@ def compare(workspace_id, candidate_id, fixture_failure=False):
 
 
 def evaluate(corpus, version, live):
-    decision = partial(turns.run, playbook_policy=playbooks.policy(version))
     if live:
         text = playbooks.load(version)
 
         def decision(session_id, message, channel, **settings):
             return providers.live_turn(cases.identity(session_id), message, channel, version=version,
                                        draft_text=text, retry_rate_limit=True, **settings)
+    else:
+        decision = partial(turns.run, playbook_policy=playbooks.policy(version))
     return [replay.run(row, decision) for row in corpus]
 
 
@@ -160,6 +164,8 @@ def approve(workspace_id, candidate_id):
         if not row or playbooks.active(db, workspace_id) != row["base"]:
             raise ValueError("Approval requires a passing replay against the active playbook")
         report = json.loads(row["report"])
+        if row["version"].startswith("draft-") and not playbooks.draft_policy(playbooks.load(row["version"])):
+            raise ValueError("Analyze the failed turn again to draft a playbook with a delivery dispute action.")
         if providers.live_enabled() and (
             report["mode"] != "live model with synthetic tools"
             or (report.get("provider"), report.get("model")) != (hosted.provider(), hosted.reasoning_model())

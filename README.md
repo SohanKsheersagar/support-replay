@@ -1,8 +1,15 @@
 # Support Replay
 
-**Verify what happened across support channels, then use those outcomes to decide whether to ship an agent change.** Support Replay is an independently branded portfolio prototype built around fictional customer conversations and synthetic order data.
+**Support Replay is a voice and chat agent for post-purchase ecommerce support.** This independent portfolio prototype uses fictional customers, orders, and payments. A reviewer can trace a missing delivery from the initial report to a persisted handoff and a simulated replacement dispatch.
 
-The demo includes guided support, typed chat, and a reviewer timeline with carrier and ticket evidence. A simulated back-office dispatch can verify human resolution. The voice and playbook release paths are implemented. See [the ticket log](TICKETS.md) and [verification results](docs/VERIFICATION.md) for evidence and the remaining hosted checks.
+Watch the [90-second browser walkthrough](docs/walkthrough.mp4) or run the demo locally. See [the verification record](docs/VERIFICATION.md) for the fixture and live-provider results.
+
+## How the feedback loop works
+
+1. Select Meera, enable **Try this session’s playbook in chat**, and send “My kitchen appliance never arrived.” The seeded baseline repeats the delivery scan and misses the handoff.
+2. In the **Reviewer console**, choose **Analyze failed turn**. The console links back to the caller message and tool evidence. In live mode the model drafts a versioned playbook with an explicit delivery dispute action. Guided mode uses a seeded proposal.
+3. Run both versions on the same 10 development cases with fresh synthetic data. The gate requires a corrected handoff on different wording, all cases passing, and no violations. **Load overbroad candidate** demonstrates a rejection because it opens tickets for routine tracking. The 10 held-out cases are reserved for a separate check.
+4. Approve the passing change for new sessions. Existing sessions retain their version. Follow up on the same order in chat to see the same ticket, then confirm the replacement in the console to record a human-assisted resolution. Use **Roll back playbook** to restore the previous version for new sessions.
 
 ## Run locally
 
@@ -20,11 +27,11 @@ The browser's **Reset demo** button clears tickets, events, and simulated refund
 
 ## Run live browser voice
 
-Install `espeak-ng` and run `python -m pip install -r requirements-voice.txt`. Copy `.env.example` to the ignored `.env`, set `GEMINI_API_KEY`, and start `uvicorn app.main:app --env-file .env`. The first Kokoro start downloads public model weights and warms `af_heart`.
+Install `espeak-ng` and run `python -m pip install -r requirements-voice.txt`. Copy `.env.example` to the ignored `.env`. To reproduce the verified voice setup, set `GROQ_API_KEY` and set both `SUPPORT_REPLAY_CHAT_PROVIDER` and `SUPPORT_REPLAY_TRANSCRIPTION_PROVIDER` to `groq`. Start `uvicorn app.main:app --env-file .env`. The first Kokoro start downloads public model weights and warms `af_heart`.
 
 Choose **Talk to support** and allow microphone access. If speech or audio fails, continue in the same chat. Use `SUPPORT_REPLAY_VOICE_FIXTURES=1` for scripted calls and local synthesis without hosted API calls.
 
-Chat and transcription are configured separately. One Groq key can handle both when both providers are set to `groq`. Groq transcribes after each pause. Gemini also supports partial transcription while the caller speaks. The [hosting guide](docs/HOSTING.md) lists model settings and an HTTPS reviewer deployment.
+Chat and transcription are configured separately. One Groq key can handle both when both providers are set to `groq`. Groq transcribes after each pause. Gemini also supports partial transcription while the caller speaks. The [hosting guide](docs/HOSTING.md) lists model settings and steps for deploying an HTTPS reviewer demo.
 
 ## Checks
 
@@ -53,7 +60,7 @@ There are 20 synthetic golden cases: 10 development and 10 held-out. Each case u
 | Playbook replay, approval and rollback | Enable the session playbook in chat, report Meera's appliance missing, and analyze it in the console | Compares and gates fixture candidates |
 | Voice and barge-in | Talk to support or enable the voice fixture | Live Groq microphone-to-speaker check passed with a recorded caller. Gemini and OpenAI streaming providers are separate options. |
 
-Fixtures live in `fixtures/seed.json`. The deterministic support rules are in `app/support.py`, and SQLite ownership, ticket, and event operations are in `app/store.py`. The conversational model will load the playbook in a later stage.
+Fixtures live in `fixtures/seed.json`. The deterministic support rules are in `app/support.py`, and SQLite ownership, ticket, and event operations are in `app/store.py`. The conversational model loads the session’s versioned playbook.
 
 ## Walkthrough
 

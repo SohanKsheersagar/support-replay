@@ -138,11 +138,13 @@ async function init() {
     $("setup").classList.remove("hidden");
   });
   $("reset").addEventListener("click", async () => {
-    if (!session || !confirm("Clear tickets and event history for this demo workspace?")) return;
+    if (!session || !confirm("Reset tickets, event history, and playbook changes for this demo workspace?")) return;
     setBusy(true);
+    voiceControls.end();
     try {
       await api("/api/reset", {method: "POST", body: JSON.stringify({session_id: session.session_id})});
-      $("messages").innerHTML = '<div class="empty">Workspace reset. Start a fresh guided scenario.</div>';
+      await startSession();
+      addMessage("agent", "Workspace reset. Start a fresh support scenario.");
     } catch (error) { alert(error.message); }
     finally { setBusy(false); }
   });

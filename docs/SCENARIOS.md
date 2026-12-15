@@ -51,7 +51,7 @@ The default OpenAI chat model `gpt-5.4-mini-2026-03-17` is listed at $0.75 per m
 
 Kokoro runs locally. No hosted API calls were billed or measured during fixture verification.
 
-The recommended Gemini profile uses the Google free tier for synthetic demo data. For current quotas and other configurations, see [the hosting guide](HOSTING.md).
+The verified setup uses Groq for both chat and transcription. For quotas and other configurations, see [the hosting guide](HOSTING.md).
 
 ## Reviewer shock tests
 

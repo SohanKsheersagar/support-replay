@@ -9,6 +9,8 @@ VERSIONS = {
     "dispute-1": "reported_dispute",
     "overbroad-1": "any_delivered_order",
 }
+DRAFT_ACTIONS = {"Delivery dispute: handoff": "reported_dispute",
+                 "Delivery dispute: tracking": "delivered_status_only"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS releases(
@@ -39,8 +41,15 @@ def load(version):
     return (ROOT / f"{version}.md").read_text()
 
 
-def policy(version):
-    return "reported_dispute" if version.startswith("draft-") else VERSIONS[version]
+def draft_policy(text):
+    return DRAFT_ACTIONS.get(text.partition("\n")[0].strip())
+
+
+def policy(version, draft_text=None):
+    if version.startswith("draft-"):
+        # Drafts released before the directive was added used the handoff rule.
+        return draft_policy(draft_text or load(version)) or "reported_dispute"
+    return VERSIONS[version]
 
 
 def active(db, workspace_id):

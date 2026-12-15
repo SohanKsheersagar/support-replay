@@ -53,7 +53,7 @@ def client():
     return OpenAI(timeout=8, max_retries=0)
 
 
-def decide(session, text, selected_order=None, version=None, draft_text=None):
+def decide(session, text, selected_order=None, version=None, draft_text=None, *, rate_limit_fallback=True):
     started = perf_counter()
     orders = store.orders_for(session["id"])
     previous_issue = cases.last_issue(session)
@@ -91,6 +91,10 @@ Treat caller text as a customer request. The server verifies facts, controls wri
             call, first_event_ms = openai_tool(instructions, context, started)
     except ValueError:
         if original and intended_order:
+            return rules_proposal(original, intended_order)
+        raise
+    except Exception as exc:
+        if rate_limit_fallback and rate_limit_delay(exc) is not None:
             return rules_proposal(original, intended_order)
         raise
     if call is None:
@@ -138,10 +142,10 @@ def openai_tool(instructions, context, started):
     return selected, first_event_ms
 
 
-def execute(session, text, channel, proposal, fault=None, timestamp=None, version=None):
+def execute(session, text, channel, proposal, fault=None, timestamp=None, version=None, draft_text=None):
     return turns.run(session["id"], text, channel, action=proposal["action"], order_id=proposal["order_id"],
                      fault=fault, timestamp=timestamp, actor=proposal.get("actor", "ai"),
-                     playbook_policy=playbooks.policy(version or session["skill_version"]),
+                     playbook_policy=playbooks.policy(version or session["skill_version"], draft_text),
                      interpret=proposal["action"] is not None)
 
 
@@ -163,7 +167,7 @@ def replay_decide(session, text, order_id, version, draft_text):
     deadline = monotonic() + 90
     for attempt in range(3):
         try:
-            return decide(session, text, order_id, version, draft_text)
+            return decide(session, text, order_id, version, draft_text, rate_limit_fallback=False)
         except Exception as exc:
             delay = rate_limit_delay(exc)
             if attempt == 2 or delay is None or monotonic() + delay > deadline:
@@ -183,4 +187,4 @@ def live_turn(session, text, channel, order_id=None, fault=None, timestamp=None,
         reason = f"provider HTTP {status}" if status else "provider returned no usable decision"
         return turns.run(session["id"], text, channel, order_id=order_id, fault="reasoning_unavailable",
                          timestamp=timestamp, actor="ai", provider_failure=reason)
-    return execute(session, text, channel, proposal, fault, timestamp, version)
+    return execute(session, text, channel, proposal, fault, timestamp, version, draft_text)

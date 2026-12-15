@@ -146,6 +146,7 @@ def reset_workspace(session_id):
         db.execute("DELETE FROM candidate_drafts WHERE version IN (SELECT version FROM candidates WHERE workspace_id=?)", (workspace_id,))
         db.execute("DELETE FROM candidates WHERE workspace_id=?", (workspace_id,))
         db.execute("DELETE FROM releases WHERE workspace_id=?", (workspace_id,))
+        db.execute("UPDATE sessions SET skill_version=? WHERE workspace_id=?", (playbooks.BASELINE, workspace_id))
 
 
 def committed_ticket(session, order_id, issue, key):

@@ -187,7 +187,8 @@ def test_replay_retries_a_transient_rate_limit_before_executing_tools(tmp_path, 
     request = httpx.Request("POST", "https://example.test")
     limited = httpx.Response(429, headers={"retry-after": "2", "x-ratelimit-reset-tokens": "3.5s"}, request=request)
 
-    def decide(*_args):
+    def decide(*_args, rate_limit_fallback):
+        assert not rate_limit_fallback
         requests.append(True)
         if len(requests) == 1:
             limited.raise_for_status()

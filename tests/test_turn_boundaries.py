@@ -1,4 +1,5 @@
 from fastapi.testclient import TestClient
+import httpx
 import pytest
 
 from app import chat_models, speech, store
@@ -23,6 +24,20 @@ def ask(browser, sid, text, selected="20532"):
     response = browser.post("/api/turn", json={"session_id": sid, "text": text, "order_id": selected})
     response.raise_for_status()
     return response.json()
+
+
+def test_known_tracking_request_uses_verified_facts_when_provider_is_rate_limited(browser, monkeypatch):
+    monkeypatch.setenv("SUPPORT_REPLAY_CHAT_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "fixture-key")
+
+    def limited(*_args):
+        response = httpx.Response(429, request=httpx.Request("POST", "https://example.test"))
+        response.raise_for_status()
+
+    monkeypatch.setattr(chat_models, "generate", limited)
+    reply = ask(browser, start(browser), "Where is my charger?")
+    assert reply["actor"] == "guided" and reply["outcome"] == "resolved"
+    assert reply["order"]["id"] == "20532" and reply["tools"][0]["name"] == "get_order_status"
 
 
 def test_user_sequence_repeats_without_lookup_and_quotes_seeded_price(browser):

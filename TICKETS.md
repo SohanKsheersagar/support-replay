@@ -16,6 +16,7 @@ For each ticket, record implementation and test results here. Commit and push th
 | SR-10 | Done | Reproduce the repeated tracking reply and verify the voice and chat boundaries for unsupported requests, out-of-scope questions, repeats, and wrong orders. |
 | SR-11 | Done | Respond naturally to requests to repeat, using existing facts without another lookup. |
 | SR-12 | Done | Seed order and payment details. Explain return eligibility, offer a refund destination, and queue one simulated refund per order per workspace. |
+| SR-13 | Done | Bind model drafts to a validated dispute action, require evidence of an actual missed handoff in replay, and preserve guided support when the live model is rate-limited. Reset playbook state with the workspace. Verify the Docker image and compare Groq with Gemini 3.5 Flash-Lite. |
 
 The initial guided support foundation is published in commit `250a5bb`. It passed nine tests and three seed replay cases.
 
@@ -31,3 +32,4 @@ The initial guided support foundation is published in commit `250a5bb`. It passe
 - **SR-10** — Reproduced the reported tracking loop with live Groq. Fixed repeat playback, unsupported fields, order clarification, and out-of-scope prompts. All 53 pytest tests, 20 golden cases, and three audio reference checks passed. Live browser verification used Groq microphone transcription and Kokoro playback. Only the initial tracking question called a tool across six spoken turns.
 - **SR-11** — The recap preserves the saved delivery facts, removes the scan detail from spoken repeats, and makes no additional lookup or ticket write. Regression checks cover a repeated recap.
 - **SR-12** — All 60 pytest tests, 20 golden replays, three audio reference checks, and the hosted Groq scope checks passed. Chromium fed synthetic microphone audio to live Groq transcription and played Kokoro replies for tracking, a natural recap, price, and an eligible return. The spoken wallet choice queued one simulated ₹5,499 refund. Guided browser checks covered the original payment choice and the final-sale denial. Automated tests also cover foreign-order isolation, a shipped order, an expired return window, a missing-delivery report, and duplicate refund requests.
+- **SR-13** — 64 pytest tests passed on the Mac and in Docker. All 20 golden replays, the Chromium fixture walkthrough, and the live Groq and Gemini chat, voice, and release checks passed. See [the reviewer check](docs/VERIFICATION.md#december-15-2026-reviewer-check) for model timings and Docker details.

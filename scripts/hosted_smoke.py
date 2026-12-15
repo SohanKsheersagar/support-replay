@@ -107,8 +107,9 @@ def verify_approval(browser):
     released.raise_for_status()
     approved = start(browser, "meera")
     handoff = chat(browser, approved, "My kitchen appliance never showed up")
-    assert handoff["outcome"] == "handed_off" and handoff["ticket"]["id"]
-    assert chat(browser, sid, "30641 never arrived")["failure"] == "missed_handoff"
+    assert handoff["outcome"] == "handed_off" and handoff["ticket"]["id"], handoff
+    pinned = chat(browser, sid, "30641 never arrived")
+    assert pinned["failure"] == "missed_handoff", pinned
     rollback = browser.post("/api/rollback", json={"session_id": sid})
     assert rollback.json()["active"] == "baseline-1"
     print("PASS live approval, fresh session handoff, pinned baseline, and rollback", flush=True)

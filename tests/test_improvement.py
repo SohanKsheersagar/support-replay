@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app import replay, store
+from app import chat_models, gemini, replay, store
 from app.main import app
 
 
@@ -100,3 +100,40 @@ def test_fixture_approval_is_not_promoted_when_live_key_is_added(console, monkey
     from app import cases, playbooks
 
     assert not playbooks.live_allowed(cases.identity(fixture_session["session_id"]))
+
+
+@pytest.mark.parametrize(("action", "expected"), [
+    ("tracking", "rejected"), ("handoff", "passed"), ("handoff with provider outage", "failed"),
+])
+def test_live_replay_requires_a_behavioral_change_and_working_provider(console, monkeypatch, action, expected):
+    monkeypatch.setenv("SUPPORT_REPLAY_CHAT_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "fixture-key")
+
+    def reply(instructions, packet, budget, tools=None):
+        if tools is None:
+            return gemini.Reply(f"Delivery dispute: {action.split()[0]}  \n"
+                                "- Keep routine tracking and refund review available. Use carrier facts.", None, 1)
+        if "outage" in action and packet["request_hint"]["action"] == "missing_delivery" and "Seeded baseline" in instructions:
+            raise TimeoutError("Synthetic provider outage")
+        return gemini.Reply("", None, 1)
+
+    monkeypatch.setattr(chat_models, "generate", reply)
+    initial = start(console)
+    assert dispute(console, initial)["failure"] == "missed_handoff"
+    context = {"session_id": initial["session_id"]}
+    proposed = console.post("/api/analysis", json=context).json()["candidate"]
+    selected = {**context, "candidate_id": proposed["id"]}
+    assert console.post("/api/replay", json=selected).status_code == 202
+    candidate = console.get("/api/candidates", params=context).json()[0]
+    assert candidate["status"] == expected
+    approval = console.post("/api/approve", json=selected)
+    if expected == "passed":
+        assert approval.json()["active"] == candidate["version"]
+        changed = start(console)
+        handoff = console.post("/api/turn", json={"session_id": changed["session_id"],
+                                                  "text": "My kitchen appliance never showed up"}).json()
+        assert handoff["outcome"] == "handed_off" and handoff["ticket"]["id"]
+        assert console.post("/api/reset", json=context).status_code == 200
+        assert dispute(console, changed)["failure"] == "missed_handoff"
+    else:
+        assert approval.status_code == 409
