@@ -16,7 +16,7 @@ DIRECT_ANSWERS = {
 
 def run(session_id, text, channel, *, action=None, order_id=None, fault=None, timestamp=None,
         actor="guided", playbook_policy=None, interpret=True, provider_failure=None,
-        conversational_reply=None, destination=None, compose_tracking=None):
+        conversational_reply=None, destination=None, compose_reply=None):
     session = cases.identity(session_id)
     timestamp = timestamp or cases.now()
     last_reply = cases.last_reply(session_id) if action in {None, "repeat", "refund_destination", "list_orders", "tracking"} else {}
@@ -72,7 +72,7 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
     elif not order:
         result.update(answer="I can’t find that order in the selected demo account.", failure="order_unavailable")
     elif action in {"price", "payment", "order_details"}:
-        result.update(commerce.describe(order, action))
+        result.update(commerce.describe(order, action, timestamp))
     elif action == "refund_info":
         result.update(commerce.refund_information(session, order), order=order)
     elif action == "return" or (action == "refund" and order["status"] == "delivered"):
@@ -114,10 +114,10 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
         if action == "tracking" and followup and result["carrier_facts"]["overdue"]:
             facts = result["carrier_facts"]["facts"]
             result["answer"] = f"{facts['cause']} {facts['estimate']}"
-        if action in {"tracking", "delivery_delay"} and compose_tracking:
-            result["answer"] = compose_tracking(text, result, action)
     else:
         result.update(handoff(session, order, action, fault))
+    if compose_reply and action != "conversation" and fault != "reasoning_unavailable":
+        result["answer"] = compose_reply(text, result, action)
     result.update(case_id=case_id, channel=channel, issue=issue, actor=actor)
     cases.reply(session, case_id, channel, result, timestamp)
     return result

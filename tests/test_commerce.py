@@ -27,7 +27,8 @@ def say(client, sid, text, order_id=None):
     return response.json()
 
 
-def test_order_details_are_verified_and_scoped(client):
+def test_order_details_are_verified_and_scoped(client, monkeypatch):
+    monkeypatch.setattr(cases, "now", lambda: "2026-12-15T10:00:00+05:30")
     sid = session(client, "arjun")
     price = say(client, sid, "How much did I pay for order 20532?")
     assert "₹1,299" in price["answer"] and "card ending in 2053" in price["answer"]
@@ -36,6 +37,7 @@ def test_order_details_are_verified_and_scoped(client):
     assert summary["order_details"]["currency"] == "INR"
     assert summary["order_details"]["quantity"] == 1
     assert "December 11" in summary["answer"]
+    assert "Dec 14 delivery estimate has passed" in summary["answer"]
     payment = say(client, sid, "What payment method did I use?", "20532")
     assert "You used card ending in 2053" in payment["answer"] and not payment["tools"]
     for question in ("What is the price of Bitcoin?", "What payment methods does Amazon accept?",

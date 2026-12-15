@@ -5,7 +5,7 @@ import uuid
 from datetime import date, timedelta
 from pathlib import Path
 
-from app import store
+from app import carrier, store
 
 SEED = json.loads((Path(__file__).resolve().parent.parent / "fixtures/commerce.json").read_text())
 DEMO_DATE = date.fromisoformat(SEED["demo_date"])
@@ -64,7 +64,7 @@ def return_policy(order, record):
     return None, deadline
 
 
-def describe(order, action):
+def describe(order, action, as_of=None):
     record = details(order)
     if not record:
         return {"answer": "I don’t have payment details for that order.", "outcome": "unresolved"}
@@ -77,7 +77,7 @@ def describe(order, action):
     placed = spoken_date(date.fromisoformat(record["placed_on"]))
     answer = f"{paid} You placed order {order['id']} on {placed}. The carrier status is {order['status']}."
     if order["eta"]:
-        answer += f" The carrier's confirmed estimate is {order['eta']}."
+        answer += " " + carrier.facts(order, as_of)["facts"]["estimate"]
     if record["return_reason"]:
         answer += " " + record["return_reason"]
     else:

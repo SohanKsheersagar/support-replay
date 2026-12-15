@@ -48,16 +48,23 @@ def test_chat_lists_owned_orders_and_keeps_headphones_context(browser, monkeypat
 
     def generate(_instructions, packet, _max_tokens, tools=()):
         if not tools:
+            if packet["request"] == "tracking" and packet["order_choices"]:
+                choices = ", ".join(order["item"] for order in packet["order_choices"])
+                return gemini.Reply(f"Which item are you checking: {choices}?", None, 1)
+            if packet["request"] == "list_orders":
+                return gemini.Reply("Your most recent order is the **charger**, 20532.\n"
+                                    "You also have the **screen protector**, 20533, and headphones, 20531.", None, 1)
             return gemini.Reply("", None, 1)
         packets.append(packet)
         return next(answers)
 
     monkeypatch.setattr(chat_models, "generate", generate)
     sid = session(browser)
-    assert "Which order" in say(browser, sid, "Where's my order?")["answer"]
+    assert say(browser, sid, "Where's my order?")["answer"] == "Which item are you checking: charger, screen protector, headphones?"
     listing = say(browser, sid, "Can you list all my orders?")
     assert [order["id"] for order in listing["orders"]] == ["20532", "20533", "20531"]
-    assert "Headphones, order 20531" in listing["answer"] and "10421" not in listing["answer"]
+    assert listing["answer"].startswith("Your most recent order is the charger, 20532.")
+    assert "headphones, 20531" in listing["answer"] and "10421" not in listing["answer"]
     assert listing["pending_order_action"] == "tracking"
     assert "delayed" in say(browser, sid, "I meant my headphones.")["answer"]
     update = say(browser, sid, "When was this updated?")
@@ -102,7 +109,15 @@ def test_kokoro_gets_full_months_and_spoken_order_digits():
 def test_voice_can_speak_an_update_for_the_order_from_chat(browser, monkeypatch):
     answers = iter([decision("tracking", "20531"), gemini.Reply(
         "", ("get_carrier_update_time", {"order_id": "previous"}), 1)])
-    monkeypatch.setattr(chat_models, "generate", route_only(answers))
+    def generate(_instructions, packet, _max_tokens, tools=()):
+        if tools:
+            return next(answers)
+        if packet["request"] == "carrier_update_time":
+            assert "your headphones was December 11, 2026" in packet["verified_result"]
+            return gemini.Reply("The carrier checked in on December 11, 2026 at 6:20 p.m. India Standard Time.", None, 1)
+        return gemini.Reply("", None, 1)
+
+    monkeypatch.setattr(chat_models, "generate", generate)
 
     async def transcribe(_pcm):
         return "When was this updated?"
@@ -126,10 +141,32 @@ def test_voice_can_speak_an_update_for_the_order_from_chat(browser, monkeypatch)
         call.send_json({"type": "commit"})
         assert call.receive_json()["type"] == "transcribing"
         assert call.receive_json()["text"] == "When was this updated?"
-        assert "December 11, 2026" in call.receive_json()["text"]
+        assert call.receive_json()["text"].startswith("The carrier checked in on December 11, 2026")
         while (event := call.receive()).get("bytes"):
             pass
         assert "reply_done" in event["text"]
         call.send_json({"type": "end"})
         assert call.receive_json()["type"] == "ended"
-    assert "December 11, 2026" in " ".join(phrases)
+    assert "The carrier checked in on December 11, 2026" in " ".join(phrases)
+
+
+def test_live_refund_reply_uses_the_receipt_after_it_is_committed(browser, monkeypatch):
+    def generate(_instructions, packet, _max_tokens, tools=()):
+        if tools:
+            return (decision("return", "30641") if packet["caller"] == "Can I return my kitchen appliance?" else
+                    gemini.Reply("", ("support_request", {"action": "refund_destination", "order_id": "30641",
+                                                        "destination": "wallet"}), 1))
+        if packet["outcome"] == "refund_queued":
+            with store.connect() as db:
+                row = db.execute("SELECT id, destination FROM refunds").fetchone()
+            assert row["id"] == packet["reference"] and row["destination"] == "wallet"
+            return gemini.Reply(f"Your simulated store wallet refund is queued. Keep {row['id']} as your reference.", None, 1)
+        return gemini.Reply("Would you prefer the refund in your wallet or back to the original payment method?", None, 1)
+
+    monkeypatch.setattr(chat_models, "generate", generate)
+    sid = session(browser, "meera")
+    offer = say(browser, sid, "Can I return my kitchen appliance?")
+    assert offer["answer"].startswith("Would you prefer") and offer["refund_offer"]
+    refund = say(browser, sid, "My store wallet, please.")
+    assert refund["answer"].startswith("Your simulated store wallet refund is queued.")
+    assert refund["refund"]["id"] in refund["answer"]
