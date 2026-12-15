@@ -189,6 +189,9 @@ async def voice(browser: WebSocket, session_id: str):
                 await call.live()
     except WebSocketDisconnect:
         pass
+    except TimeoutError:
+        with suppress(RuntimeError, WebSocketDisconnect):
+            await call.send("unavailable", reason="The 3-minute demo call ended. Continue in chat or start a new call.")
     except Exception as error:
         transcription.logger.warning("Voice connection stopped (%s)", type(error).__name__)
         with suppress(RuntimeError, WebSocketDisconnect):

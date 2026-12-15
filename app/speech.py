@@ -7,6 +7,7 @@ from calendar import month_abbr, month_name
 
 RATE = 24000
 VOICE = "af_heart"
+WORDS_PER_PHRASE = 10
 _lock = threading.Lock()
 _pipeline = None
 MONTHS = {short: full for short, full in zip(month_abbr[1:], month_name[1:]) if short != full}
@@ -27,8 +28,8 @@ def spoken_text(text):
 def phrases(text):
     for sentence in re.split(r"(?<=[!?])\s+|(?<=[.])\s+(?=[A-Z])", spoken_text(text)):
         words = sentence.split()
-        for index in range(0, len(words), 18):
-            yield " ".join(words[index:index + 18])
+        for index in range(0, len(words), WORDS_PER_PHRASE):
+            yield " ".join(words[index:index + WORDS_PER_PHRASE])
 
 
 def render(phrase):

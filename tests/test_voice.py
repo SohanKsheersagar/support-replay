@@ -53,6 +53,13 @@ def test_voice_stream_sends_ordered_audio_and_keeps_timing(browser, monkeypatch)
     assert any(row["kind"] == "browser_timing" and row["detail"]["ms"] == 42 for row in events)
 
 
+def test_long_carrier_reply_keeps_every_word_in_short_audio_chunks():
+    text = "The last carrier update for your charger was December 12, 2026, at 8:05 a.m. India Standard Time."
+    phrases = list(speech.phrases(text))
+    assert " ".join(phrases) == text
+    assert len(phrases[0].split()) <= 10 and len(phrases) > 1
+
+
 def test_barge_in_discards_old_audio_without_undoing_the_ticket(browser, monkeypatch):
     first_synthesis = threading.Event()
     unstick = threading.Event()

@@ -73,8 +73,9 @@ async def speak(call, turn, text, timing, committed, fault):
         await call.send("reply_done", turn=turn, timing=timing)
     except asyncio.CancelledError:
         raise
-    except Exception:
-        await asyncio.to_thread(record, call.session, "provider_failure", {"failure": "tts_unavailable"})
+    except Exception as error:
+        await asyncio.to_thread(record, call.session, "provider_failure",
+                                {"failure": "tts_unavailable", "cause": type(error).__name__})
         await call.send("audio_unavailable", turn=turn, reason="Spoken audio is unavailable. You can continue with text.")
     finally:
         await asyncio.shield(asyncio.to_thread(record, call.session, "turn_timing", timing))
