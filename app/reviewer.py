@@ -3,7 +3,7 @@ from typing import Literal
 from fastapi import APIRouter, Cookie, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from app import cases, limits, playbooks, providers, turns
+from app import cases, limits, playbooks, providers, store_policy, turns
 from app.access import require_session
 
 router = APIRouter(prefix="/api")
@@ -14,7 +14,10 @@ class TurnRequest(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
     order_id: str | None = Field(default=None, max_length=16)
     channel: Literal["guided", "chat"] = "chat"
-    action: Literal["tracking", "missing_delivery", "refund", "return", "order_details"] | None = None
+    action: Literal["tracking", "missing_delivery", "refund", "refund_destination", "return", "order_details",
+                    "policy", "return_condition"] | None = None
+    condition: store_policy.Condition | None = None
+    destination: Literal["original", "wallet"] | None = None
     use_playbook: bool = False
     fault: Literal["carrier_timeout", "ticket_write", "ticket_response_lost", "reasoning_unavailable"] | None = None
 
@@ -28,12 +31,16 @@ class ReplacementRequest(BaseModel):
 def turn(body: TurnRequest, request: Request, demo_workspace: str | None = Cookie(default=None)):
     session = require_session(body.session_id, demo_workspace)
     limits.require("turn", session["workspace_id"], 40)
+    if body.action == "refund_destination" and not body.destination:
+        raise HTTPException(422, "Choose a refund destination.")
     if providers.live_enabled() and playbooks.live_allowed(session) and not body.action and not body.use_playbook:
         limits.require("live_chat", request.client.host if request.client else "unknown", 20)
         return providers.live_turn(session, body.text, body.channel, body.order_id, body.fault)
     policy = playbooks.policy(session["skill_version"]) if body.use_playbook and not body.action else None
     return turns.run(body.session_id, body.text, body.channel, action=body.action,
-                     order_id=body.order_id, fault=body.fault, playbook_policy=policy)
+                     order_id=body.order_id, fault=body.fault, playbook_policy=policy,
+                     condition=body.condition if body.action == "return_condition" else None,
+                     destination=body.destination if body.action == "refund_destination" else None)
 
 
 @router.get("/review")

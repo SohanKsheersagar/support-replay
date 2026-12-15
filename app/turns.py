@@ -2,9 +2,10 @@
 
 import sqlite3
 
-from app import cases, commerce, intent, store, support
+from app import cases, commerce, intent, store, store_policy, support
 
 FAULTS = ("carrier_timeout", "ticket_write", "ticket_response_lost", "reasoning_unavailable")
+RETURN_ACTIONS = {"refund", "refund_info", "return", "return_condition", "refund_destination"}
 SCOPE = "I can help with order tracking, missing deliveries, and refund review."
 DIRECT_ANSWERS = {
     "detail_unavailable": "That detail isn’t available in the demo order records. " + SCOPE,
@@ -16,7 +17,7 @@ DIRECT_ANSWERS = {
 
 def run(session_id, text, channel, *, action=None, order_id=None, fault=None, timestamp=None,
         actor="guided", playbook_policy=None, interpret=True, provider_failure=None,
-        conversational_reply=None, destination=None, compose_reply=None):
+        conversational_reply=None, destination=None, condition=None, topic="overview", compose_reply=None):
     session = cases.identity(session_id)
     timestamp = timestamp or cases.now()
     last_reply = cases.last_reply(session_id) if action in {None, "repeat", "refund_destination", "list_orders", "tracking"} else {}
@@ -33,8 +34,7 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
         matches = (not order_id or order_id == offered_order) and (not mentioned or mentioned == {offered_order})
         order_id = offered_order if matches else None
     order = store.order_for(session_id, order_id) if order_id else None
-    refund_for_missing = bool(order and action in {"refund", "refund_info", "return", "refund_destination"}
-                              and support.open_missing_review(session, order_id))
+    refund_for_missing = bool(order and action in RETURN_ACTIONS and support.open_missing_review(session, order_id))
     if refund_for_missing:
         action = "missing_delivery"
         case_followup = True
@@ -43,7 +43,7 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
         missed_handoff = playbook_policy == "delivered_status_only" and action == "missing_delivery" and not case_followup
         if playbook_policy == "any_delivered_order" and action == "tracking":
             action = "missing_delivery"
-    issue = ("refund" if action in {"return", "refund_destination"} else
+    issue = ("refund" if action in {"return", "return_condition", "refund_destination"} else
              "tracking" if action in {"carrier_update_time", "delivery_delay"} else
              action if action in intent.TOOL_ACTIONS else None)
     case_id = cases.contact(session, issue, order_id if order else None, channel, text, timestamp)
@@ -62,13 +62,17 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
         recap = support.recap(last_reply, timestamp)
         result.update(answer=recap or "I haven’t shared a reply yet. " + SCOPE,
                       recap=recap, pending_order_action=last_reply.get("pending_order_action"))
-        for key in ("refund_offer", "refund"):
+        for key in ("refund_offer", "refund", "condition_prompt", "policy_id"):
             if last_reply.get(key):
                 result[key] = last_reply[key]
     elif action == "refund_destination" and not order:
         result.update(answer="Ask for a return for the selected order first, then choose where the demo refund goes.")
     elif action == "conversation":
         result.update(answer=conversational_reply, conversation_only=True)
+    elif action == "policy":
+        rule = store_policy.answer(topic)
+        result.update(answer=rule, outcome="resolved", tools=[{"name": "get_store_policy", "arguments": {"topic": topic},
+                                                               "result": {"rule": rule}, "error": None}])
     elif action == "list_orders":
         orders, answer = support.list_orders(session_id)
         result.update(answer=answer, outcome="resolved", orders=orders,
@@ -83,14 +87,14 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
     elif not order:
         result.update(answer="I can’t find that order in the selected demo account.", failure="order_unavailable")
     elif action in {"price", "payment", "order_details"}:
-        result.update(commerce.describe(order, action, timestamp))
+        result.update(commerce.describe(session, order, action, timestamp))
     elif action == "refund_info":
-        result.update(commerce.refund_information(session, order), order=order)
-    elif action == "return" or (action == "refund" and order["status"] == "delivered"):
-        result.update(commerce.return_offer(session, order))
+        result.update(commerce.refund_information(session, order, timestamp), order=order)
+    elif action in {"return", "return_condition"} or (action == "refund" and order["status"] == "delivered"):
+        result.update(commerce.return_offer(session, order, timestamp, condition=condition, channel=channel))
     elif action == "refund_destination":
         try:
-            result.update(commerce.register_refund(session, order, destination or intent.refund_destination(text)))
+            result.update(commerce.register_refund(session, order, destination or intent.refund_destination(text), timestamp))
         except sqlite3.Error:
             result.update(answer="I couldn’t confirm the demo refund. Ask about the same order before trying again.",
                           failure="refund_unconfirmed")
@@ -129,7 +133,9 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
         result.update(handoff(session, order, action, fault))
         if refund_for_missing and result.get("ticket"):
             result["answer"] += " There’s nothing to return for a missing parcel. The team can review your refund request on this case."
-    if compose_reply and action not in {"conversation", "order_help_unverified"} and fault != "reasoning_unavailable":
+    if action in RETURN_ACTIONS | {"policy", "order_details"} or refund_for_missing:
+        result.update(policy_id=store_policy.HANDBOOK["id"], recap=result["answer"])
+    if compose_reply and not result.get("policy_id") and action not in {"conversation", "order_help_unverified"} and fault != "reasoning_unavailable":
         result["answer"] = compose_reply(text, result, action)
     result.update(case_id=case_id, channel=channel, issue=issue, actor=actor)
     cases.reply(session, case_id, channel, result, timestamp)

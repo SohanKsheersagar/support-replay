@@ -2,14 +2,12 @@
 
 import json
 import uuid
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 
-from app import carrier, store
+from app import carrier, store, store_policy
 
 SEED = json.loads((Path(__file__).resolve().parent.parent / "fixtures/commerce.json").read_text())
-DEMO_DATE = date.fromisoformat(SEED["demo_date"])
-RETURN_DAYS = 7
 DESTINATIONS = {"original", "wallet"}
 
 SCHEMA = """
@@ -38,34 +36,27 @@ def recent_orders(orders):
     return sorted(summaries, key=lambda order: (order["placed_on"] or "", order["id"]), reverse=True)
 
 
-def details(order):
+def details(order, condition=None, as_of=None):
     record = SEED["orders"].get(order["id"])
     if not record:
         return None
-    denial, deadline = return_policy(order, record)
+    decision = store_policy.return_check(order, record.get("return_group"), condition, as_of)
     return {
         "order_id": order["id"], "item": order["item"], "status": order["status"], "quantity": 1,
         "currency": "INR", "paid_paise": record["paid_paise"], "total": amount(record["paid_paise"]),
         "payment": record["payment"], "placed_on": record["placed_on"], "expected_delivery": order["eta"],
-        "return_deadline": deadline.isoformat() if deadline else None,
-        "return_available": denial is None, "return_reason": denial,
+        "return_deadline": decision["deadline"], "return_available": decision["status"] == "eligible",
+        "return_reason": decision["reason"], "return_decision": decision,
     }
 
 
-def return_policy(order, record):
-    if not record["returnable"]:
-        return f"The {order['item']} was sold as final sale, so it can’t be returned.", None
-    if order["status"] != "delivered":
-        return "A return isn’t available yet because this order hasn’t been marked delivered.", None
-    delivered = date.fromisoformat(order["updated_at"][:10])
-    deadline = delivered + timedelta(days=RETURN_DAYS)
-    if DEMO_DATE > deadline:
-        return f"The return window closed on {spoken_date(deadline)}.", deadline
-    return None, deadline
-
-
-def describe(order, action, as_of=None):
-    record = details(order)
+def describe(session, order, action, as_of=None):
+    condition = blocked = None
+    if action == "order_details":
+        with store.connect() as db:
+            condition = store_policy.reported_condition(db, session, order["id"])
+            blocked = missing_dispute(db, session, order["id"])
+    record = details(order, condition, as_of)
     if not record:
         return {"answer": "I don’t have payment details for that order.", "outcome": "unresolved"}
     paid = f"You paid {record['total']} for your {order['item']} using {record['payment']}."
@@ -78,7 +69,11 @@ def describe(order, action, as_of=None):
     answer = f"{paid} You placed order {order['id']} on {placed}. The carrier status is {order['status']}."
     if order["eta"]:
         answer += " " + carrier.facts(order, as_of)["facts"]["estimate"]
-    if record["return_reason"]:
+    if blocked:
+        answer += " " + blocked
+        record.update(return_available=False, return_reason=blocked,
+                      return_decision=store_policy.check("human_review", blocked))
+    elif record["return_reason"]:
         answer += " " + record["return_reason"]
     else:
         answer += f" You can request a return through {spoken_date(date.fromisoformat(record['return_deadline']))}."
@@ -93,28 +88,42 @@ def existing(db, session, order_id):
     ).fetchone()
 
 
-def return_offer(session, order):
-    record = details(order)
-    if not record:
-        return {"answer": "This demo order has no payment information, so I can’t start a refund.", "outcome": "unresolved"}
+def return_offer(session, order, as_of=None, *, condition=None, channel=None):
     with store.connect() as db:
+        if condition:
+            db.execute("BEGIN IMMEDIATE")
+        reported = store_policy.reported_condition(db, session, order["id"])
+        record = details(order, reported, as_of)
+        if not record:
+            return {"answer": "This demo order has no payment information, so I can’t start a refund.", "outcome": "unresolved"}
         prior = existing(db, session, order["id"])
         if prior:
             return refund_reply(prior, record, created=False)
-        denial = missing_dispute(db, session, order["id"]) or record["return_reason"]
-        if denial:
-            return {"answer": denial, "outcome": "unresolved"}
+        if blocked := missing_dispute(db, session, order["id"]):
+            return {"answer": blocked, "outcome": "unresolved"}
+        if condition and record["return_decision"]["status"] in {"eligible", "condition_needed"}:
+            store_policy.record_condition(db, session, order["id"], condition, channel, as_of)
+            record = details(order, condition, as_of)
+    decision = record["return_decision"]
+    if record["return_reason"]:
+        result = {"answer": record["return_reason"], "outcome": "unresolved", "return_decision": decision}
+        if decision["status"] == "condition_needed":
+            result["condition_prompt"] = {"order_id": order["id"], "options": decision["options"]}
+        return result
+    deadline = spoken_date(date.fromisoformat(decision["deadline"]))
     return {
-        "answer": f"You can return the {order['item']} for {record['total']}. "
+        "answer": f"You can request a return for the {order['item']} through {deadline}. "
+                  f"The demo refund would be {record['total']}. "
                   f"Would you like the demo refund back to your original payment method "
                   f"({record['payment']}) or in your store wallet?",
         "outcome": "unresolved", "refund_offer": {"order_id": order["id"], "amount": record["total"]},
+        "return_decision": decision,
     }
 
 
-def refund_information(session, order):
+def refund_information(session, order, as_of=None):
     if order["status"] == "delivered":
-        return return_offer(session, order)
+        return return_offer(session, order, as_of)
     return {"answer": f"A refund for your {order['item']} would need a review by the support team. "
                       f"To start a review, you can ask me to request a refund for the {order['item']}.",
             "outcome": "resolved"}
@@ -130,20 +139,20 @@ def missing_dispute(db, session, order_id):
     return "There’s a missing delivery report for this order. Support needs to review that before a return." if row else None
 
 
-def register_refund(session, order, destination):
+def register_refund(session, order, destination, as_of=None):
     if destination not in DESTINATIONS:
         raise ValueError("Unknown demo refund destination")
-    record = details(order)
-    if not record:
-        return {"answer": "This demo order has no payment information, so I can’t start a refund.", "outcome": "unresolved"}
     with store.connect() as db:
         db.execute("BEGIN IMMEDIATE")
-        ownership = db.execute(
-            """SELECT 1 FROM orders WHERE id=? AND customer_id=?""",
+        latest = db.execute(
+            "SELECT * FROM orders WHERE id=? AND customer_id=?",
             (order["id"], session["customer_id"]),
         ).fetchone()
-        if not ownership:
+        if not latest:
             raise ValueError("Order is not available to this customer")
+        record = details(latest, store_policy.reported_condition(db, session, order["id"]), as_of)
+        if not record:
+            return {"answer": "This demo order has no payment information, so I can’t start a refund.", "outcome": "unresolved"}
         prior = existing(db, session, order["id"])
         if prior:
             return refund_reply(prior, record, created=False)

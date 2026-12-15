@@ -10,6 +10,7 @@ from app.main import app
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "DB_PATH", tmp_path / "commerce.db")
+    monkeypatch.setattr(cases, "now", lambda: "2026-12-15T10:00:00+05:30")
     for key in ("GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"):
         monkeypatch.delenv(key, raising=False)
     store.initialize()
@@ -94,8 +95,8 @@ def test_ineligible_returns_explain_final_sale_transit_expiry_and_dispute(client
 
     meera = session(client)
     with store.connect() as db:
-        db.execute("UPDATE orders SET updated_at='2026-12-01T12:00:00+05:30' WHERE id='30641'")
-    assert "closed on December 8" in say(client, meera, "Can I return my kitchen appliance?")["answer"]
+        db.execute("UPDATE orders SET updated_at='2026-11-30T12:00:00+05:30' WHERE id='30641'")
+    assert "closed on December 14" in say(client, meera, "Can I return my kitchen appliance?")["answer"]
     review = say(client, meera, "My kitchen appliance never arrived")
     followup = say(client, meera, "Can I return my kitchen appliance?")
     assert followup["ticket"]["id"] == review["ticket"]["id"]
@@ -107,7 +108,8 @@ def test_concurrent_refund_requests_cannot_queue_twice(client):
     identity = cases.identity(sid)
     order = store.order_for(sid, "30641")
     with ThreadPoolExecutor(max_workers=2) as pool:
-        records = list(pool.map(lambda choice: commerce.register_refund(identity, order, choice), ["original", "wallet"]))
+        records = list(pool.map(lambda choice: commerce.register_refund(identity, order, choice, cases.now()),
+                                ["original", "wallet"]))
     refunds = [record["refund"] for record in records]
     assert refunds[0]["id"] == refunds[1]["id"]
     assert refunds[0]["destination"] == refunds[1]["destination"]

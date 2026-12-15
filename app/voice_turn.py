@@ -50,7 +50,8 @@ async def answer(call, turn, order_id, text, committed, fault):
     if turn != call.generation:
         return
     await call.send("reply", turn=turn, text=outcome["answer"], tool_backed=timing["tool_backed"],
-                    handoff=bool(outcome.get("ticket")), review_order_id=outcome.get("review_order_id"))
+                    handoff=bool(outcome.get("ticket")), review_order_id=outcome.get("review_order_id"),
+                    condition_prompt=outcome.get("condition_prompt"))
     await speak(call, turn, outcome["answer"], timing, committed, fault)
 
 

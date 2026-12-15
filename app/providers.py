@@ -121,7 +121,8 @@ def execute(session, text, channel, proposal, fault=None, timestamp=None, versio
                      fault=fault, timestamp=timestamp, actor=proposal.get("actor", "ai"),
                      playbook_policy=policy,
                      interpret=False, conversational_reply=proposal.get("answer"),
-                     destination=proposal.get("destination"), compose_reply=compose)
+                     destination=proposal.get("destination"), condition=proposal.get("condition"),
+                     topic=proposal.get("topic", "overview"), compose_reply=compose)
 
 
 def rate_limit_delay(error):

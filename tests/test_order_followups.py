@@ -3,7 +3,7 @@ from collections import OrderedDict
 import pytest
 from fastapi.testclient import TestClient
 
-from app import chat_models, gemini, groq_voice, limits, speech, store, support
+from app import cases, chat_models, gemini, groq_voice, limits, speech, store, support
 from app.main import app
 
 
@@ -151,22 +151,21 @@ def test_voice_can_speak_an_update_for_the_order_from_chat(browser, monkeypatch)
 
 
 def test_live_refund_reply_uses_the_receipt_after_it_is_committed(browser, monkeypatch):
+    calls = []
+
     def generate(_instructions, packet, _max_tokens, tools=()):
-        if tools:
-            return (decision("return", "30641") if packet["caller"] == "Can I return my kitchen appliance?" else
-                    gemini.Reply("", ("support_request", {"action": "refund_destination", "order_id": "30641",
-                                                        "destination": "wallet"}), 1))
-        if packet["outcome"] == "refund_queued":
-            with store.connect() as db:
-                row = db.execute("SELECT id, destination FROM refunds").fetchone()
-            assert row["id"] == packet["reference"] and row["destination"] == "wallet"
-            return gemini.Reply(f"Your simulated store wallet refund is queued. Keep {row['id']} as your reference.", None, 1)
-        return gemini.Reply("Would you prefer the refund in your wallet or back to the original payment method?", None, 1)
+        calls.append(bool(tools))
+        return (decision("return", "30641") if packet["caller"] == "Can I return my kitchen appliance?" else
+                gemini.Reply("", ("support_request", {"action": "refund_destination", "order_id": "30641",
+                                                    "destination": "wallet"}), 1))
 
     monkeypatch.setattr(chat_models, "generate", generate)
+    monkeypatch.setattr(cases, "now", lambda: "2026-12-15T10:00:00+05:30")
     sid = session(browser, "meera")
     offer = say(browser, sid, "Can I return my kitchen appliance?")
-    assert offer["answer"].startswith("Would you prefer") and offer["refund_offer"]
+    assert "December 25" in offer["answer"] and offer["refund_offer"]
     refund = say(browser, sid, "My store wallet, please.")
-    assert refund["answer"].startswith("Your simulated store wallet refund is queued.")
-    assert refund["refund"]["id"] in refund["answer"]
+    with store.connect() as db:
+        row = db.execute("SELECT id, destination FROM refunds").fetchone()
+    assert row["id"] in refund["answer"] and row["destination"] == "wallet"
+    assert "No real money will move" in refund["answer"] and calls == [True, True]

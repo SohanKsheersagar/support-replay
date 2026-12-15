@@ -1,0 +1,16 @@
+{
+  "id": "store-policy-v2",
+  "returns": {
+    "days_after_delivery": 14,
+    "groups": {
+      "standard": {"requirement": "Standard items may be returned within the return window."},
+      "footwear": {"requirement": "Shoes must be unworn.", "condition": "unused", "question": "Have you worn the shoes?"},
+      "hygiene": {"requirement": "Headphones and other hygiene items, including water bottles, must be factory sealed and unused.", "condition": "sealed", "question": "Is the original factory seal still intact, and is the item unused?"},
+      "final_sale": {"requirement": "Final-sale items, including screen protectors, are excluded from self-service returns."}
+    }
+  },
+  "shipping": "Tracking uses the latest verified carrier scan. Carrier delivery estimates can change. When an estimate is unavailable, support will say so.",
+  "missing_delivery": "If a parcel never reached you, report it for human review. A delivery scan records the carrier’s status. A missing-delivery case must be reviewed before a self-service return.",
+  "refunds": "Eligible returns use the paid amount. Choose the original payment method or the store wallet to queue one simulated refund per order. An explicit refund request before delivery goes to human review.",
+  "payment_privacy": "Support can share the verified payment method for your own order. It never asks for a full card number, security code, or payment credentials."
+}

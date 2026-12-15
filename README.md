@@ -62,6 +62,8 @@ There are 20 synthetic golden cases: 10 development and 10 held-out. Each case u
 
 Fixtures live in `fixtures/seed.json`. With a provider configured, the model selects support actions and writes replies using the conversation and verified results. Live support reports missing parcels to a simulated human queue and keeps refund questions on the open review. The intentionally faulty baseline is available through the session playbook checkbox and reviewer replay. The backend verifies orders, carrier facts, tickets, and refunds in SQLite. Guided support and provider failures use verified backend responses.
 
+The [store handbook](playbooks/store-policy.md) powers policy answers and return decisions in chat and voice. Choose **Store policies** to read it, or start as Rhea Rao to test the footwear and headphone rules.
+
 Older turns are summarized in the background as a conversation grows. The model receives the summary and recent turns from the same session. The reviewer console keeps the full transcript, and **Reset demo** clears both the transcript and its summary.
 
 ## Walkthrough

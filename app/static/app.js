@@ -13,7 +13,7 @@ async function api(url, options = {}) {
   return body;
 }
 
-function addMessage(role, text, tag = "", reviewOrder = null) {
+function addMessage(role, text, tag = "", reviewOrder = null, conditionPrompt = null) {
   const area = $("messages");
   area.querySelector(".empty")?.remove();
   const row = document.createElement("div");
@@ -29,6 +29,20 @@ function addMessage(role, text, tag = "", reviewOrder = null) {
     review.textContent = "Report missing delivery";
     review.onclick = () => perform("missing_delivery", `I never received order ${reviewOrder}.`, reviewOrder);
     row.append(review);
+  }
+  if (conditionPrompt) {
+    const choices = document.createElement("div");
+    choices.className = "condition-choices";
+    choices.setAttribute("role", "group");
+    choices.setAttribute("aria-label", "Item condition");
+    for (const {value, label: text} of conditionPrompt.options) {
+      const choice = document.createElement("button");
+      choice.className = "quiet";
+      choice.textContent = text;
+      choice.onclick = () => perform("return_condition", text, conditionPrompt.order_id, {condition: value});
+      choices.append(choice);
+    }
+    row.append(choices);
   }
   area.append(row);
   area.scrollTop = area.scrollHeight;
@@ -63,7 +77,7 @@ function renderOrder() {
 
 function setBusy(value) {
   busy = value;
-  for (const id of ["start", "switch", "reset", "order-summary", "return", "tracking", "missing", "customer", "order", "chat-text", "chat-send"]) {
+  for (const id of ["start", "switch", "reset", "order-summary", "return", "tracking", "missing", "store-policy", "customer", "order", "chat-text", "chat-send"]) {
     $(id).disabled = value;
   }
   if (!value) renderOrder();
@@ -88,7 +102,7 @@ async function startSession() {
   finally { setBusy(false); }
 }
 
-async function perform(action, text, orderId = selectedOrder()) {
+async function perform(action, text, orderId = selectedOrder(), choice = {}) {
   if (!session || busy) return;
   setBusy(true);
   const refundChoices = $("messages").querySelector(".refund-choices");
@@ -100,12 +114,15 @@ async function perform(action, text, orderId = selectedOrder()) {
       method: "POST",
       body: JSON.stringify({
         session_id: session.session_id, order_id: orderId || null, text,
-        channel: action ? "guided" : "chat", action, fault, use_playbook: $("use-playbook").checked,
+        channel: action ? "guided" : "chat", action, ...choice, fault, use_playbook: $("use-playbook").checked,
       }),
     });
-    if (!result.conversation_only) refundChoices?.remove();
-    addMessage("agent", result.answer, result.ticket ? "HUMAN HANDOFF" : "", result.review_order_id);
-    if (result.refund_offer) showRefundChoices();
+    if (!result.conversation_only) {
+      refundChoices?.remove();
+      $("messages").querySelectorAll(".condition-choices").forEach((choices) => choices.remove());
+    }
+    addMessage("agent", result.answer, result.ticket ? "HUMAN HANDOFF" : "", result.review_order_id, result.condition_prompt);
+    if (result.refund_offer) showRefundChoices(result.refund_offer);
   } catch (error) {
     refundChoices?.remove();
     addMessage("agent", error.message, "ACTION FAILED");
@@ -114,19 +131,19 @@ async function perform(action, text, orderId = selectedOrder()) {
   }
 }
 
-function showRefundChoices() {
+function showRefundChoices(offer) {
   const controls = document.createElement("div");
   controls.className = "refund-choices";
   controls.setAttribute("role", "group");
   controls.setAttribute("aria-label", "Demo refund destination");
-  for (const [label, text] of [["Original payment", "Original payment method"], ["Store wallet", "Store wallet"]]) {
+  for (const [label, destination] of [["Original payment", "original"], ["Store wallet", "wallet"]]) {
     const button = document.createElement("button");
     button.className = "quiet";
     button.textContent = label;
     button.onclick = () => {
       if (busy) return;
       controls.remove();
-      perform(null, text);
+      perform("refund_destination", label, offer.order_id, {destination});
     };
     controls.append(button);
   }
@@ -162,6 +179,7 @@ async function init() {
   $("return").addEventListener("click", () => perform("return", `Can I return order ${selectedOrder()}?`));
   $("tracking").addEventListener("click", () => perform("tracking", `Can you check order ${selectedOrder()}?`));
   $("missing").addEventListener("click", () => perform("missing_delivery", `I never received order ${selectedOrder()}.`));
+  $("store-policy").addEventListener("click", () => perform("policy", "What are the store policies?", null));
   $("chat").addEventListener("submit", (event) => {
     event.preventDefault();
     const text = $("chat-text").value.trim();
