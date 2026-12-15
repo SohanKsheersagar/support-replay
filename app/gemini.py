@@ -17,11 +17,12 @@ class Reply:
     first_ms: float | None
 
 
-def generate(model, instructions, packet, max_tokens, tools=()):
+def generate(model, instructions, messages, max_tokens, tools=()):
     headers = {"x-goog-api-key": os.environ["GEMINI_API_KEY"]}
     body = {
         "systemInstruction": {"parts": [{"text": instructions}]},
-        "contents": [{"role": "user", "parts": [{"text": json.dumps(packet)}]}],
+        "contents": [{"role": "model" if message["role"] == "assistant" else "user",
+                      "parts": [{"text": message["content"]}]} for message in messages],
         "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0},
     }
     if tools:

@@ -4,6 +4,7 @@ from app import hosted
 
 ROOT = Path(__file__).resolve().parent.parent / "playbooks"
 BASELINE = "baseline-1"
+LIVE_ROUTING = "conversation-v1"
 VERSIONS = {
     BASELINE: "delivered_status_only",
     "dispute-1": "reported_dispute",
@@ -58,9 +59,10 @@ def active(db, workspace_id):
            AND (?=0 OR EXISTS(SELECT 1 FROM candidates c WHERE c.workspace_id=r.workspace_id
              AND c.version=r.version AND c.status='approved'
              AND json_extract(c.report, '$.mode')='live model with synthetic tools'
-             AND json_extract(c.report, '$.provider')=? AND json_extract(c.report, '$.model')=?))
+             AND json_extract(c.report, '$.provider')=? AND json_extract(c.report, '$.model')=?
+             AND json_extract(c.report, '$.routing')=?))
            ORDER BY r.id DESC LIMIT 1""",
-        (workspace_id, hosted.provider() is not None, hosted.provider(), hosted.reasoning_model()),
+        (workspace_id, hosted.provider() is not None, hosted.provider(), hosted.reasoning_model(), LIVE_ROUTING),
     ).fetchone()
     return row["version"] if row else BASELINE
 
@@ -74,7 +76,8 @@ def live_allowed(session):
         approved = db.execute(
             """SELECT 1 FROM candidates WHERE workspace_id=? AND version=? AND status='approved'
                AND json_extract(report, '$.mode')='live model with synthetic tools'
-               AND json_extract(report, '$.provider')=? AND json_extract(report, '$.model')=?""",
-            (session["workspace_id"], session["skill_version"], hosted.provider(), hosted.reasoning_model()),
+               AND json_extract(report, '$.provider')=? AND json_extract(report, '$.model')=?
+               AND json_extract(report, '$.routing')=?""",
+            (session["workspace_id"], session["skill_version"], hosted.provider(), hosted.reasoning_model(), LIVE_ROUTING),
         ).fetchone()
     return bool(approved)

@@ -60,7 +60,7 @@ There are 20 synthetic golden cases: 10 development and 10 held-out. Each case u
 | Playbook replay, approval and rollback | Enable the session playbook in chat, report Meera's appliance missing, and analyze it in the console | Compares and gates fixture candidates |
 | Voice and barge-in | Talk to support or enable the voice fixture | Live Groq microphone-to-speaker check passed with a recorded caller. Gemini and OpenAI streaming providers are separate options. |
 
-Fixtures live in `fixtures/seed.json`. The deterministic support rules are in `app/support.py`, and SQLite ownership, ticket, and event operations are in `app/store.py`. The conversational model loads the session’s versioned playbook.
+Fixtures live in `fixtures/seed.json`. With a provider configured, the model replies conversationally and selects support actions using recent voice and chat turns. The backend applies the session’s versioned playbook and verifies orders, carrier facts, tickets, and refunds in SQLite.
 
 ## Walkthrough
 

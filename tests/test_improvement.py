@@ -109,13 +109,18 @@ def test_live_replay_requires_a_behavioral_change_and_working_provider(console, 
     monkeypatch.setenv("SUPPORT_REPLAY_CHAT_PROVIDER", "gemini")
     monkeypatch.setenv("GEMINI_API_KEY", "fixture-key")
 
+    steps = {step["text"]: step for case in replay.load("development") for step in case["steps"] if "text" in step}
+
     def reply(instructions, packet, budget, tools=None):
         if tools is None:
             return gemini.Reply(f"Delivery dispute: {action.split()[0]}  \n"
                                 "- Keep routine tracking and refund review available. Use carrier facts.", None, 1)
-        if "outage" in action and packet["request_hint"]["action"] == "missing_delivery" and "Seeded baseline" in instructions:
+        step = steps.get(packet["caller"], {"issue": "missing_delivery", "order": "30641"})
+        issue, order_id = step.get("issue"), step.get("order")
+        if "outage" in action and issue == "missing_delivery":
             raise TimeoutError("Synthetic provider outage")
-        return gemini.Reply("", None, 1)
+        return gemini.Reply("", ("support_request", {"action": issue or "tracking", "order_id": order_id,
+                                                    "destination": None}), 1)
 
     monkeypatch.setattr(chat_models, "generate", reply)
     initial = start(console)

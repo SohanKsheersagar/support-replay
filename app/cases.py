@@ -78,6 +78,7 @@ def last_reply(session_id):
     with store.connect() as db:
         row = db.execute(
             """SELECT detail FROM case_events WHERE session_id=? AND kind='reply'
+               AND json_extract(detail, '$.conversation_only') IS NULL
                ORDER BY id DESC LIMIT 1""",
             (session_id,),
         ).fetchone()
@@ -171,15 +172,15 @@ def review(session):
     }}
 
 
-def last_issue(session):
+def last_case(session):
     with store.connect() as db:
         row = db.execute(
-            """SELECT c.issue FROM cases c JOIN case_events e ON e.case_id = c.id
+            """SELECT c.id AS case_id, c.issue, c.order_id FROM cases c JOIN case_events e ON e.case_id = c.id
                WHERE c.workspace_id = ? AND c.customer_id = ? AND e.kind = 'customer'
                ORDER BY e.id DESC LIMIT 1""",
             (session["workspace_id"], session["customer_id"]),
         ).fetchone()
-    return row["issue"] if row else None
+    return dict(row) if row else {}
 
 
 def workspace_sessions(workspace_id):

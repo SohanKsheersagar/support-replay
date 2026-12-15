@@ -10,16 +10,20 @@ DIRECT_ANSWERS = {
     "detail_unavailable": "That detail isn’t available in the demo order records. " + SCOPE,
     "identity": "I’m the Support Replay order support assistant. " + SCOPE,
     "out_of_scope": SCOPE,
+    "order_unavailable": "I can’t find that order in the selected demo account.",
 }
 
 
-def run(session_id, text, channel, *, action=None, order_id=None, fault=None, timestamp=None, actor="guided", playbook_policy=None, interpret=True, provider_failure=None):
+def run(session_id, text, channel, *, action=None, order_id=None, fault=None, timestamp=None, actor="guided", playbook_policy=None, interpret=True, provider_failure=None, conversational_reply=None, destination=None):
     session = cases.identity(session_id)
     timestamp = timestamp or cases.now()
     last_reply = cases.last_reply(session_id) if action in {None, "repeat", "refund_destination"} else {}
     if interpret and not action and fault != "reasoning_unavailable":
-        action, order_id = intent.route(text, store.orders_for(session_id), order_id, cases.last_issue(session),
+        action, order_id = intent.route(text, store.orders_for(session_id), order_id, cases.last_case(session).get("issue"),
                                         last_reply.get("pending_order_action"))
+    case_followup = action == "case_followup"
+    if case_followup:
+        action = "missing_delivery"
     if action == "refund_destination":
         offer = last_reply.get("refund_offer") or last_reply.get("refund") or {}
         offered_order = offer.get("order_id")
@@ -29,7 +33,7 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
     order = store.order_for(session_id, order_id) if order_id else None
     missed_handoff = False
     if order and order["status"] == "delivered":
-        missed_handoff = playbook_policy == "delivered_status_only" and action == "missing_delivery"
+        missed_handoff = playbook_policy == "delivered_status_only" and action == "missing_delivery" and not case_followup
         if playbook_policy == "any_delivered_order" and action == "tracking":
             action = "missing_delivery"
     issue = ("refund" if action in {"return", "refund_destination"} else
@@ -49,8 +53,12 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
                 result[key] = last_reply[key]
     elif action == "refund_destination" and not order:
         result.update(answer="Ask for a return for the selected order first, then choose where the demo refund goes.")
+    elif action == "conversation":
+        result.update(answer=conversational_reply, conversation_only=True)
     elif action in DIRECT_ANSWERS:
         result.update(answer=DIRECT_ANSWERS[action])
+        if action == "order_unavailable":
+            result["failure"] = action
     elif not order_id:
         result.update(answer="Which order do you mean? Tell me the item or the order number.", pending_order_action=action)
     elif not order:
@@ -61,7 +69,7 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
         result.update(commerce.return_offer(session, order))
     elif action == "refund_destination":
         try:
-            result.update(commerce.register_refund(session, order, intent.refund_destination(text)))
+            result.update(commerce.register_refund(session, order, destination or intent.refund_destination(text)))
         except sqlite3.Error:
             result.update(answer="I couldn’t confirm the demo refund. Ask about the same order before trying again.",
                           failure="refund_unconfirmed")
@@ -77,6 +85,9 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
             answer=f"A replacement was dispatched. Your dispatch reference is {replacement['reference']}.",
             outcome="resolved", replacement=replacement,
         )
+    elif case_followup and not store.committed_ticket(session, order_id, action,
+                                                     support.operation_key(session_id, order_id, action)):
+        result.update(answer="I couldn’t find an open handoff for that order. Can you tell me what happened?")
     elif missed_handoff:
         checked = support.tracking(session_id, order_id)
         result.update(answer=checked["answer"], failure="missed_handoff", tools=[tool("get_order_status", order_id, result=order)])

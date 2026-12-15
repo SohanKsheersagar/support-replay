@@ -98,7 +98,7 @@ def score(reports):
 def queue(workspace_id, candidate_id):
     with store.connect() as db:
         cursor = db.execute(
-            "UPDATE candidates SET status='pending' WHERE workspace_id=? AND id=? AND status IN ('proposed','failed','rejected','pending')",
+            "UPDATE candidates SET status='pending' WHERE workspace_id=? AND id=? AND status IN ('proposed','failed','rejected','pending','passed')",
             (workspace_id, candidate_id),
         )
         if cursor.rowcount != 1:
@@ -129,6 +129,7 @@ def compare(workspace_id, candidate_id, fixture_failure=False):
         passed = fixes_target and all(row["passed"] for row in revision)
         report = {"mode": "live model with synthetic tools" if live else "deterministic fixture",
                   "provider": hosted.provider() if live else None,
+                  "routing": playbooks.LIVE_ROUTING if live else None,
                   "model": providers.reasoning_model() if live else "fixture-parser", "fixes_target": fixes_target,
                   "base_version": candidate["base"], "candidate_version": candidate["version"],
                   "baseline": score(baseline), "revision": score(revision)}
@@ -169,8 +170,9 @@ def approve(workspace_id, candidate_id):
         if providers.live_enabled() and (
             report["mode"] != "live model with synthetic tools"
             or (report.get("provider"), report.get("model")) != (hosted.provider(), hosted.reasoning_model())
+            or report.get("routing") != playbooks.LIVE_ROUTING
         ):
-            raise ValueError("Live approval requires a passing replay on the configured chat provider and model")
+            raise ValueError("Live approval requires a passing replay on the current conversation engine and model")
         db.execute("INSERT INTO releases(workspace_id, version) VALUES (?, ?)", (workspace_id, row["version"]))
         db.execute("UPDATE candidates SET status='approved' WHERE id=?", (candidate_id,))
         return row["version"]

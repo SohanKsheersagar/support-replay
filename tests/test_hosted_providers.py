@@ -135,7 +135,8 @@ def test_switching_models_requires_a_matching_replay_approval(tmp_path, monkeypa
     monkeypatch.setattr(store, "DB_PATH", tmp_path / "model-approval.db")
     store.initialize()
     session_id = store.create_session("meera", "workspace")
-    report = {"mode": "live model with synthetic tools", "provider": "gemini", "model": hosted.reasoning_model()}
+    report = {"mode": "live model with synthetic tools", "provider": "gemini", "model": hosted.reasoning_model(),
+              "routing": playbooks.LIVE_ROUTING}
     with store.connect() as db:
         db.execute("INSERT INTO candidates VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (
             "candidate", "workspace", session_id, "baseline-1", "dispute-1", "approved", "{}", json.dumps(report),
@@ -148,35 +149,40 @@ def test_switching_models_requires_a_matching_replay_approval(tmp_path, monkeypa
     assert not playbooks.live_allowed({"workspace_id": "workspace", "skill_version": "dispute-1"})
 
 
-def test_clear_request_recovers_when_model_omits_a_tool(tmp_path, monkeypatch):
+def test_hosted_replies_can_continue_conversation_without_a_tool(tmp_path, monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "fixture-groq")
     monkeypatch.setattr(store, "DB_PATH", tmp_path / "guided-fallback.db")
     store.initialize()
-    monkeypatch.setattr(chat_models, "generate", lambda *_: gemini.Reply("Use the app to check", None, 10))
+    prompts = []
+
+    def reply(_, packet, *_args):
+        prompts.append(packet)
+        return gemini.Reply("Glad you're here. How's your day going?", None, 10)
+
+    monkeypatch.setattr(chat_models, "generate", reply)
     with TestClient(app) as browser:
         sid = browser.post("/api/sessions", json={"customer_id": "priya"}).json()["session_id"]
-        known = browser.post("/api/turn", json={
-            "session_id": sid, "text": "When will my running shoes arrive?",
+        first = browser.post("/api/turn", json={
+            "session_id": sid, "text": "Good to meet you. Call me Sohan.",
         }).json()
-        assert known["actor"] == "guided" and known["outcome"] == "resolved"
-        assert known["order"]["id"] == "10421"
-        unknown = browser.post("/api/turn", json={"session_id": sid, "text": "Where is my order?"}).json()
-        assert unknown["outcome"] == "unresolved" and not unknown["tools"]
+        assert first["actor"] == "ai" and first["answer"] == "Glad you're here. How's your day going?"
+        assert first["conversation_only"] and not first["tools"]
+        browser.post("/api/turn", json={"session_id": sid, "text": "What was my name again?"}).raise_for_status()
+        assert prompts[-1]["recent_conversation"][0] == {"role": "user", "text": "Good to meet you. Call me Sohan."}
 
 
-def test_two_explicit_order_numbers_never_reach_the_model(tmp_path, monkeypatch):
+def test_model_cannot_choose_between_two_explicit_order_numbers(tmp_path, monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "fixture-groq")
     monkeypatch.setattr(store, "DB_PATH", tmp_path / "ambiguous.db")
     store.initialize()
-    called = []
-    monkeypatch.setattr(chat_models, "generate", lambda *_: called.append(True))
+    monkeypatch.setattr(chat_models, "generate", lambda *_: gemini.Reply(
+        "", ("get_order_status", {"order_id": "10421"}), 10))
     with TestClient(app) as browser:
         sid = browser.post("/api/sessions", json={"customer_id": "priya"}).json()["session_id"]
         answer = browser.post("/api/turn", json={
             "session_id": sid, "text": "Track either 10421 or 10422, I am not sure which",
         }).json()
         assert "Which order" in answer["answer"] and not answer["tools"]
-        assert not called
 
 
 def test_replay_retries_a_transient_rate_limit_before_executing_tools(tmp_path, monkeypatch):
@@ -187,8 +193,8 @@ def test_replay_retries_a_transient_rate_limit_before_executing_tools(tmp_path, 
     request = httpx.Request("POST", "https://example.test")
     limited = httpx.Response(429, headers={"retry-after": "2", "x-ratelimit-reset-tokens": "3.5s"}, request=request)
 
-    def decide(*_args, rate_limit_fallback):
-        assert not rate_limit_fallback
+    def decide(*_args, interactive):
+        assert not interactive
         requests.append(True)
         if len(requests) == 1:
             limited.raise_for_status()

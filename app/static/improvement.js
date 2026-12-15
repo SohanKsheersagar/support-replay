@@ -44,7 +44,7 @@ async function renderCandidates(sessionId) {
       }
       if (report?.error) card.append(element("p", report.error));
       else if (report) card.append(showScore(report));
-      if (["proposed", "failed", "rejected"].includes(candidate.status)) {
+      if (["proposed", "failed", "rejected", "passed"].includes(candidate.status)) {
         card.append(actionButton("Run replay", "/api/replay", {candidate_id: candidate.id}));
         card.append(actionButton("Simulate replay outage", "/api/replay", {candidate_id: candidate.id, fail_replay: true}));
       }

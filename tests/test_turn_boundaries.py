@@ -1,14 +1,17 @@
+from collections import OrderedDict
+
 from fastapi.testclient import TestClient
 import httpx
 import pytest
 
-from app import chat_models, speech, store
+from app import chat_models, limits, speech, store
 from app.main import app
 
 
 @pytest.fixture
 def browser(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "DB_PATH", tmp_path / "scope.db")
+    monkeypatch.setattr(limits, "_WINDOWS", OrderedDict())
     for key in ("GROQ_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"):
         monkeypatch.delenv(key, raising=False)
     store.initialize()
@@ -26,7 +29,7 @@ def ask(browser, sid, text, selected="20532"):
     return response.json()
 
 
-def test_known_tracking_request_uses_verified_facts_when_provider_is_rate_limited(browser, monkeypatch):
+def test_provider_rate_limit_offers_guided_tracking(browser, monkeypatch):
     monkeypatch.setenv("SUPPORT_REPLAY_CHAT_PROVIDER", "groq")
     monkeypatch.setenv("GROQ_API_KEY", "fixture-key")
 
@@ -35,9 +38,12 @@ def test_known_tracking_request_uses_verified_facts_when_provider_is_rate_limite
         response.raise_for_status()
 
     monkeypatch.setattr(chat_models, "generate", limited)
-    reply = ask(browser, start(browser), "Where is my charger?")
-    assert reply["actor"] == "guided" and reply["outcome"] == "resolved"
-    assert reply["order"]["id"] == "20532" and reply["tools"][0]["name"] == "get_order_status"
+    sid = start(browser)
+    reply = ask(browser, sid, "Where is my charger?")
+    assert reply["provider_failure"] == "provider HTTP 429" and not reply["tools"]
+    guided = browser.post("/api/turn", json={"session_id": sid, "text": "Check on my charger",
+                                              "order_id": "20532", "action": "tracking"}).json()
+    assert guided["actor"] == "guided" and guided["order"]["id"] == "20532"
 
 
 def test_user_sequence_repeats_without_lookup_and_quotes_seeded_price(browser):
@@ -70,14 +76,7 @@ def test_user_sequence_repeats_without_lookup_and_quotes_seeded_price(browser):
     ("Where is order 99999?", "can’t find that order in the selected demo account"),
     ("Track order 9999.", "can’t find that order in the selected demo account"),
 ])
-def test_selected_order_cannot_turn_unsupported_requests_into_hosted_tool_calls(browser, monkeypatch, text, expected):
-    monkeypatch.setenv("GROQ_API_KEY", "test-key")
-    monkeypatch.setenv("SUPPORT_REPLAY_CHAT_PROVIDER", "groq")
-
-    def never_called(*_args):
-        pytest.fail("Hosted model should not receive blocked, unsupported, or wrong-order requests")
-
-    monkeypatch.setattr(chat_models, "generate", never_called)
+def test_guided_unsupported_requests_cannot_trigger_tools(browser, text, expected):
     result = ask(browser, start(browser), text)
     assert expected in result["answer"]
     assert not result["tools"] and result["case_id"] is None
@@ -89,6 +88,8 @@ def test_followup_keeps_tracking_intent_when_caller_names_the_order(browser):
     assert "Which order" in unclear["answer"] and not unclear["tools"]
     result = ask(browser, sid, "The charger.", selected=None)
     assert result["order"]["id"] == "20532" and "Dec 14" in result["answer"]
+    mixed = ask(browser, sid, "Hi, my name is Sohan. Where is my charger?", selected=None)
+    assert mixed["order"]["id"] == "20532" and mixed["tools"]
 
 
 def test_repeat_uses_only_the_current_session(browser):

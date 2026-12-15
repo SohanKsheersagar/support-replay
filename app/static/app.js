@@ -84,7 +84,7 @@ async function startSession() {
 async function perform(action, text) {
   if (!session || busy) return;
   setBusy(true);
-  $("messages").querySelector(".refund-choices")?.remove();
+  const refundChoices = $("messages").querySelector(".refund-choices");
   addMessage("customer", text);
   try {
     const fault = $("fault").value === "tts_unavailable" ? null : $("fault").value || null;
@@ -96,9 +96,11 @@ async function perform(action, text) {
         channel: action ? "guided" : "chat", action, fault, use_playbook: $("use-playbook").checked,
       }),
     });
+    if (!result.conversation_only) refundChoices?.remove();
     addMessage("agent", result.answer, result.ticket ? "HUMAN HANDOFF" : "");
     if (result.refund_offer) showRefundChoices();
   } catch (error) {
+    refundChoices?.remove();
     addMessage("agent", error.message, "ACTION FAILED");
   } finally {
     setBusy(false);

@@ -124,15 +124,40 @@ def test_followup_after_verified_dispatch_returns_evidence_without_another_ticke
         assert db.execute("SELECT count(*) FROM tickets").fetchone()[0] == 1
 
 
-def test_verified_dispute_uses_human_queue_if_model_asks_to_track(client, monkeypatch):
+def test_model_routes_explicit_dispute_to_human_queue(client, monkeypatch):
     from app import chat_models, gemini, providers
 
     monkeypatch.setenv("GROQ_API_KEY", "fixture-groq")
-    monkeypatch.setattr(chat_models, "generate", lambda *_: gemini.Reply("", ("get_order_status", {"order_id": "30641"}), 2))
+    monkeypatch.setattr(chat_models, "generate", lambda *_: gemini.Reply(
+        "", ("create_support_ticket", {"order_id": "30641", "issue_type": "missing_delivery"}), 2))
     sid = session(client)
     result = providers.live_turn(
         cases.identity(sid), "It says delivered but there's no package for 30641", "voice", version="dispute-1",
     )
-    assert result["actor"] == "guided"
+    assert result["actor"] == "ai"
     assert result["outcome"] == "handed_off"
     assert result["ticket"]["id"]
+
+
+def test_model_cannot_attach_an_unrelated_missing_subject_to_a_selected_order(client, monkeypatch):
+    from app import chat_models, gemini, providers
+
+    monkeypatch.setenv("GROQ_API_KEY", "fixture-groq")
+    monkeypatch.setattr(chat_models, "generate", lambda *_: gemini.Reply(
+        "", ("create_support_ticket", {"order_id": "30641", "issue_type": "missing_delivery"}), 2))
+    result = providers.live_turn(cases.identity(session(client)), "My taxi never arrived.", "voice", "30641")
+    assert "Which order" in result["answer"] and not result["tools"]
+    with store.connect() as db:
+        assert db.execute("SELECT count(*) FROM tickets").fetchone()[0] == 0
+
+
+def test_carrier_lookup_on_active_dispute_preserves_existing_handoff(client, monkeypatch):
+    from app import chat_models, gemini, providers
+
+    first = chat(client, session(client), "My kitchen appliance never arrived.")
+    sid = session(client)
+    monkeypatch.setenv("GROQ_API_KEY", "fixture-groq")
+    monkeypatch.setattr(chat_models, "generate", lambda *_: gemini.Reply(
+        "", ("get_order_status", {"order_id": "30641"}), 2))
+    result = providers.live_turn(cases.identity(sid), "Any progress on the same parcel?", "voice")
+    assert result["ticket"]["id"] == first["ticket"]["id"] and not result["created"]

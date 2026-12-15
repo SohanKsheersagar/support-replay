@@ -128,9 +128,9 @@ def test_streamed_model_tool_request_is_validated_before_execution(browser, monk
     assert result["tools"][0]["arguments"]["order_id"] == "10421" and result["actor"] == "ai"
     args = '{"order_id":"30641"}'
     fallback = providers.live_turn(session, "Track my running shoes", "voice")
-    assert fallback["failure"] == "reasoning_unavailable" and not fallback["tools"]
+    assert fallback["failure"] == "order_unavailable" and not fallback["tools"]
     args = '{"order_id":'
     known = providers.live_turn(session, "Track my running shoes", "voice")
-    assert known["outcome"] == "resolved" and known["actor"] == "guided"
+    assert known["failure"] == "reasoning_unavailable" and not known["tools"]
     ambiguous = providers.live_turn(session, "Where is my order?", "voice")
     assert ambiguous["outcome"] == "unresolved" and not ambiguous["tools"]

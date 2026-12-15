@@ -12,16 +12,28 @@ GROQ_CHAT = "https://api.groq.com/openai/v1/chat/completions"
 GPT_OSS = {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}
 
 
+def prepare(instructions, packet):
+    if "recent_conversation" not in packet:
+        return instructions, [{"role": "user", "content": json.dumps(packet)}]
+
+    state = {key: value for key, value in packet.items() if key not in {"caller", "recent_conversation"}}
+    history = [{"role": row["role"], "content": row["text"]} for row in packet["recent_conversation"]]
+    if history and history[0]["role"] == "assistant":
+        history = history[1:]
+    instructions += "\nCurrent authorized order context from the server:\n" + json.dumps(state)
+    return instructions, [*history, {"role": "user", "content": packet["caller"]}]
+
+
 def generate(instructions, packet, max_tokens, tools=()):
     model = hosted.reasoning_model()
+    instructions, messages = prepare(instructions, packet)
     if hosted.provider() == "gemini":
-        return gemini.generate(model, instructions, packet, max_tokens, tools)
+        return gemini.generate(model, instructions, messages, max_tokens, tools)
     if hosted.provider() != "groq":
         raise ValueError("No compatible chat provider configured")
     body = {
         "model": model,
-        "messages": [{"role": "system", "content": instructions},
-                     {"role": "user", "content": json.dumps(packet)}],
+        "messages": [{"role": "system", "content": instructions}, *messages],
         "max_completion_tokens": max_tokens,
         "stream": True,
     }
