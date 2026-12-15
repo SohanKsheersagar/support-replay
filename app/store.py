@@ -30,6 +30,7 @@ def initialize(reset=False):
 
     with connect() as db:
         if reset:
+            db.execute("DROP TABLE IF EXISTS conversation_summaries")
             db.executescript("DROP TABLE IF EXISTS candidate_drafts; DROP TABLE IF EXISTS candidates; DROP TABLE IF EXISTS releases; DROP TABLE IF EXISTS case_events; DROP TABLE IF EXISTS cases; DROP TABLE IF EXISTS events; DROP TABLE IF EXISTS tickets; DROP TABLE IF EXISTS refunds; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS orders; DROP TABLE IF EXISTS customers;")
         db.executescript("""
             CREATE TABLE IF NOT EXISTS customers(id TEXT PRIMARY KEY, name TEXT NOT NULL);

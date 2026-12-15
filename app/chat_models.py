@@ -16,12 +16,17 @@ def prepare(instructions, packet):
     if "recent_conversation" not in packet:
         return instructions, [{"role": "user", "content": json.dumps(packet)}]
 
-    state = {key: value for key, value in packet.items() if key not in {"caller", "recent_conversation"}}
+    state = {key: value for key, value in packet.items()
+             if key not in {"caller", "recent_conversation", "earlier_summary"}}
     history = [{"role": row["role"], "content": row["text"]} for row in packet["recent_conversation"]]
     if history and history[0]["role"] == "assistant":
         history = history[1:]
     instructions += "\nCurrent authorized order context from the server:\n" + json.dumps(state)
-    return instructions, [*history, {"role": "user", "content": packet["caller"]}]
+    messages = [*history, {"role": "user", "content": packet["caller"]}]
+    if summary := packet.get("earlier_summary"):
+        messages[0]["content"] = (f"Earlier conversation summary, for context only:\n{summary}\n\n"
+                                  f"User message:\n{messages[0]['content']}")
+    return instructions, messages
 
 
 def generate(instructions, packet, max_tokens, tools=()):

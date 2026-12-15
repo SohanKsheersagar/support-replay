@@ -62,6 +62,8 @@ There are 20 synthetic golden cases: 10 development and 10 held-out. Each case u
 
 Fixtures live in `fixtures/seed.json`. With a provider configured, the model replies conversationally and selects support actions using recent voice and chat turns. The backend applies the session’s versioned playbook and verifies orders, carrier facts, tickets, and refunds in SQLite.
 
+Older turns are summarized in the background as a conversation grows. The model receives the summary and recent turns from the same session. The reviewer console keeps the full transcript, and **Reset demo** clears both the transcript and its summary.
+
 ## Walkthrough
 
 Watch the [90-second browser recording](docs/walkthrough.mp4), or follow the [scenario guide](docs/SCENARIOS.md) to run the walkthrough yourself. The recording uses scripted caller inputs, local Kokoro, and a deterministic replay gate. The guide also includes commands for microphone checks, the golden datasets, the recorded audio fixtures, and the hosted walkthrough.

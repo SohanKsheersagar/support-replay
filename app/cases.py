@@ -18,6 +18,12 @@ CREATE TABLE IF NOT EXISTS case_events(
     channel TEXT NOT NULL, actor TEXT NOT NULL, timestamp TEXT NOT NULL,
     detail TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS case_events_session_history ON case_events(session_id, id);
+CREATE TABLE IF NOT EXISTS conversation_summaries(
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    through_event_id INTEGER NOT NULL REFERENCES case_events(id) ON DELETE CASCADE,
+    summary TEXT NOT NULL
+);
 """
 
 

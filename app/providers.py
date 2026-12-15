@@ -32,26 +32,33 @@ def client():
 
 
 def decide(session, text, selected_order=None, *, interactive=True):
-    started = perf_counter()
     if interactive:
-        limits.require("live_reasoning", "deployment", 120, seconds=3600)
+        limits.live_reasoning()
     orders = {row["id"]: row for row in store.orders_for(session["id"])}
     focus = cases.last_case(session)
-    context = conversation.packet(session, text, orders, selected_order, focus)
-    if hosted.provider() in {"gemini", "groq"}:
-        reply = chat_models.generate(conversation.INSTRUCTIONS, context, 700, TOOLS)
-    else:
-        reply = openai_tool(conversation.INSTRUCTIONS, context, started)
+    context = conversation.packet(session, text, orders, selected_order, focus, summarize if interactive else None)
+    reply = model_reply(conversation.INSTRUCTIONS, context, 700, TOOLS)
     return {**conversation.proposal(reply, session, text, orders, focus, context["last_order_id"]),
             "model_first_ms": reply.first_ms}
 
 
-def openai_tool(instructions, context, started):
+def model_reply(instructions, context, max_tokens, tools=()):
+    if hosted.provider() in {"gemini", "groq"}:
+        return chat_models.generate(instructions, context, max_tokens, tools)
+    return openai_reply(instructions, context, tools)
+
+
+def summarize(instructions, context):
+    return model_reply(instructions, context, 420).text
+
+
+def openai_reply(instructions, context, tools):
+    started = perf_counter()
     instructions, messages = chat_models.prepare(instructions, context)
     first_event_ms = selected = None
     text = []
     with client() as sdk, sdk.responses.stream(
-        model=reasoning_model(), instructions=instructions, input=messages, tools=TOOLS,
+        model=reasoning_model(), instructions=instructions, input=messages, tools=tools,
         parallel_tool_calls=False, store=False, max_output_tokens=300,
     ) as stream:
         for event in stream:

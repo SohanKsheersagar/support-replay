@@ -10,6 +10,10 @@ _WINDOWS = OrderedDict()
 _LOCK = Lock()
 
 
+def live_reasoning():
+    require("live_reasoning", "deployment", 120, seconds=3600)
+
+
 def require(scope, key, budget, seconds=60):
     now = monotonic()
     with _LOCK:
