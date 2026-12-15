@@ -41,8 +41,9 @@ def last_discussed_order(session_id):
             """SELECT order_id FROM (
                  SELECT COALESCE(json_extract(detail, '$.order.id'), json_extract(detail, '$.order_details.order_id'),
                                  json_extract(detail, '$.refund_offer.order_id'), json_extract(detail, '$.refund.order_id'),
-                                 json_extract(detail, '$.replacement.order_id')) AS order_id
-                 FROM case_events WHERE session_id=? AND kind='reply' ORDER BY id DESC
+                                 json_extract(detail, '$.replacement.order_id'), c.order_id) AS order_id
+                 FROM case_events e LEFT JOIN cases c ON c.id=e.case_id
+                 WHERE e.session_id=? AND e.kind='reply' ORDER BY e.id DESC
                ) WHERE order_id IS NOT NULL LIMIT 1""", (session_id,),
         ).fetchone()
     return row["order_id"] if row else None
@@ -90,6 +91,12 @@ def recap(previous, as_of=None):
 
 def operation_key(session_id, order_id, issue):
     return f"{session_id}:{order_id}:{issue}"
+
+
+def open_missing_review(session, order_id):
+    issue = "missing_delivery"
+    ticket = store.committed_ticket(session, order_id, issue, operation_key(session["id"], order_id, issue))
+    return ticket if ticket and ticket["status"] == "open" else None
 
 
 def handoff(session_id, order_id, issue):

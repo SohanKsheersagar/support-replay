@@ -13,7 +13,7 @@ async function api(url, options = {}) {
   return body;
 }
 
-function addMessage(role, text, tag = "") {
+function addMessage(role, text, tag = "", reviewOrder = null) {
   const area = $("messages");
   area.querySelector(".empty")?.remove();
   const row = document.createElement("div");
@@ -23,6 +23,13 @@ function addMessage(role, text, tag = "") {
   const content = document.createElement("p");
   content.textContent = text;
   row.append(label, content);
+  if (reviewOrder) {
+    const review = document.createElement("button");
+    review.className = "quiet";
+    review.textContent = "Report missing delivery";
+    review.onclick = () => perform("missing_delivery", `I never received order ${reviewOrder}.`, reviewOrder);
+    row.append(review);
+  }
   area.append(row);
   area.scrollTop = area.scrollHeight;
 }
@@ -81,7 +88,7 @@ async function startSession() {
   finally { setBusy(false); }
 }
 
-async function perform(action, text) {
+async function perform(action, text, orderId = selectedOrder()) {
   if (!session || busy) return;
   setBusy(true);
   const refundChoices = $("messages").querySelector(".refund-choices");
@@ -92,12 +99,12 @@ async function perform(action, text) {
     const result = await api("/api/turn", {
       method: "POST",
       body: JSON.stringify({
-        session_id: session.session_id, order_id: selectedOrder() || null, text,
+        session_id: session.session_id, order_id: orderId || null, text,
         channel: action ? "guided" : "chat", action, fault, use_playbook: $("use-playbook").checked,
       }),
     });
     if (!result.conversation_only) refundChoices?.remove();
-    addMessage("agent", result.answer, result.ticket ? "HUMAN HANDOFF" : "");
+    addMessage("agent", result.answer, result.ticket ? "HUMAN HANDOFF" : "", result.review_order_id);
     if (result.refund_offer) showRefundChoices();
   } catch (error) {
     refundChoices?.remove();

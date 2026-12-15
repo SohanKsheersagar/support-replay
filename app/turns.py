@@ -33,6 +33,11 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
         matches = (not order_id or order_id == offered_order) and (not mentioned or mentioned == {offered_order})
         order_id = offered_order if matches else None
     order = store.order_for(session_id, order_id) if order_id else None
+    refund_for_missing = bool(order and action in {"refund", "refund_info", "return", "refund_destination"}
+                              and support.open_missing_review(session, order_id))
+    if refund_for_missing:
+        action = "missing_delivery"
+        case_followup = True
     missed_handoff = False
     if order and order["status"] == "delivered":
         missed_handoff = playbook_policy == "delivered_status_only" and action == "missing_delivery" and not case_followup
@@ -47,6 +52,12 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
     if fault == "reasoning_unavailable":
         result.update(answer="Live support is having trouble responding. Please try again in a moment.",
                       failure="reasoning_unavailable", provider_failure=provider_failure)
+        recent_id = support.last_discussed_order(session_id) if not order else None
+        offer_missing_review(result, order or (store.order_for(session_id, recent_id) if recent_id else None))
+    elif action == "order_help_unverified":
+        result.update(answer="I couldn’t verify the next step for this order. Could you clarify what you need?",
+                      failure="unverified_order_reply")
+        offer_missing_review(result, order)
     elif action == "repeat":
         recap = support.recap(last_reply, timestamp)
         result.update(answer=recap or "I haven’t shared a reply yet. " + SCOPE,
@@ -116,11 +127,19 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
             result["answer"] = f"{facts['cause']} {facts['estimate']}"
     else:
         result.update(handoff(session, order, action, fault))
-    if compose_reply and action != "conversation" and fault != "reasoning_unavailable":
+        if refund_for_missing and result.get("ticket"):
+            result["answer"] += " There’s nothing to return for a missing parcel. The team can review your refund request on this case."
+    if compose_reply and action not in {"conversation", "order_help_unverified"} and fault != "reasoning_unavailable":
         result["answer"] = compose_reply(text, result, action)
     result.update(case_id=case_id, channel=channel, issue=issue, actor=actor)
     cases.reply(session, case_id, channel, result, timestamp)
     return result
+
+
+def offer_missing_review(result, order):
+    if order and order["status"] == "delivered":
+        result["review_order_id"] = order["id"]
+        result["answer"] += " If the parcel is missing, choose Report missing delivery to send it for human review."
 
 
 def tool(name, order_id, *, result=None, error=None, issue=None):

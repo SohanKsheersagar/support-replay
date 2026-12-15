@@ -150,7 +150,7 @@ export class VoiceSession {
     }
     if (event.type === "reply") {
       this.toolBacked = event.tool_backed;
-      this.transcript("agent", event.text);
+      this.transcript("agent", event.text, event.handoff ? "HUMAN HANDOFF" : "", event.review_order_id);
     }
     if (event.type === "reply_done" && !this.playback.playing) this.state("Listening");
     if (event.type === "audio_unavailable") this.state(event.reason);

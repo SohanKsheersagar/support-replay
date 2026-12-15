@@ -96,8 +96,10 @@ def test_ineligible_returns_explain_final_sale_transit_expiry_and_dispute(client
     with store.connect() as db:
         db.execute("UPDATE orders SET updated_at='2026-12-01T12:00:00+05:30' WHERE id='30641'")
     assert "closed on December 8" in say(client, meera, "Can I return my kitchen appliance?")["answer"]
-    assert say(client, meera, "My kitchen appliance never arrived")["ticket"]["id"]
-    assert "missing delivery report" in say(client, meera, "Can I return my kitchen appliance?")["answer"]
+    review = say(client, meera, "My kitchen appliance never arrived")
+    followup = say(client, meera, "Can I return my kitchen appliance?")
+    assert followup["ticket"]["id"] == review["ticket"]["id"]
+    assert not followup.get("refund_offer")
 
 
 def test_concurrent_refund_requests_cannot_queue_twice(client):
