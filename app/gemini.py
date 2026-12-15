@@ -32,6 +32,7 @@ def generate(model, instructions, messages, max_tokens, tools=()):
         "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0},
     }
     if tools:
+        body["toolConfig"] = {"functionCallingConfig": {"mode": "ANY"}}
         body["tools"] = [{"functionDeclarations": [
             {"name": tool["name"], "description": tool["description"], "parametersJsonSchema": tool["parameters"]}
             for tool in tools

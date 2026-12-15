@@ -4,7 +4,7 @@ from app import hosted
 
 ROOT = Path(__file__).resolve().parent.parent / "playbooks"
 BASELINE = "baseline-1"
-LIVE_ROUTING = "conversation-v1"
+LIVE_ROUTING = "conversation-v2"
 VERSIONS = {
     BASELINE: "delivered_status_only",
     "dispute-1": "reported_dispute",

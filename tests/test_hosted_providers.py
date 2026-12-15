@@ -45,6 +45,7 @@ def test_gemini_http_request_declares_tools_and_reads_complete_arguments(monkeyp
         assert request.headers["x-goog-api-key"] == "fixture-google"
         assert "fixture-google" not in str(request.url)
         body = json.loads(request.content)
+        assert body["toolConfig"]["functionCallingConfig"]["mode"] == "ANY"
         declared = body["tools"][0]["functionDeclarations"]
         assert declared[0]["name"] == "get_order_status"
         assert "order_id" in declared[0]["parametersJsonSchema"]["properties"]
