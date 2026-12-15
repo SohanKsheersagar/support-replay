@@ -2,7 +2,7 @@
 
 **Support Replay is a voice and chat agent for post-purchase ecommerce support.** This independent portfolio prototype uses fictional customers, orders, and payments. A reviewer can trace a missing delivery from the initial report to a persisted handoff and a simulated replacement dispatch.
 
-Watch the [90-second browser walkthrough](docs/walkthrough.mp4) or run the demo locally. See [the verification record](docs/VERIFICATION.md) for the fixture and live-provider results.
+Try the [live voice and chat demo](https://support-replay.vercel.app/) or watch the [90-second browser walkthrough](docs/walkthrough.mp4). The demo uses Gemini for conversation, Groq for speech recognition, and Kokoro for playback. See [the verification record](docs/VERIFICATION.md) for the fixture and live-provider results.
 
 ## How the feedback loop works
 
@@ -60,7 +60,7 @@ There are 20 synthetic golden cases: 10 development and 10 held-out. Each case u
 | Playbook replay, approval and rollback | Enable the session playbook in chat, report Meera's appliance missing, and analyze it in the console | Compares and gates fixture candidates |
 | Voice and barge-in | Talk to support or enable the voice fixture | Live Groq microphone-to-speaker check passed with a recorded caller. Gemini and OpenAI streaming providers are separate options. |
 
-Fixtures live in `fixtures/seed.json`. With a provider configured, the model selects support actions and writes replies using the conversation and verified results. Live support reports missing parcels to a simulated human queue and keeps refund questions on the open review. The intentionally faulty baseline is available through the session playbook checkbox and reviewer replay. The backend verifies orders, carrier facts, tickets, and refunds in SQLite. Guided support and provider failures use verified backend responses.
+Fixtures live in `fixtures/seed.json`. With a provider configured, the model selects support actions and writes replies using the conversation and verified results. Live support reports missing parcels to a simulated human queue and keeps refund questions on the open review. The intentionally faulty baseline is available through the session playbook checkbox and reviewer replay. The backend uses Neon PostgreSQL on Vercel and SQLite locally. Guided support and provider failures use verified backend responses.
 
 The [store handbook](playbooks/store-policy.md) powers policy answers and return decisions in chat and voice. Choose **Store policies** to read it, or start as Rhea Rao to test the footwear and headphone rules.
 
