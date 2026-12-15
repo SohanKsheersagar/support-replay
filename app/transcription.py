@@ -1,14 +1,17 @@
 """Transcription transport for the configured hosted speech provider."""
 
+import asyncio
 import base64
 import json
+import logging
 import os
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from app import gemini_voice, groq_voice, hosted
 
 URL = "wss://api.openai.com/v1/realtime?intent=transcription"
 BUFFERED_STREAMS = (gemini_voice.Stream, groq_voice.Stream)
+logger = logging.getLogger("uvicorn.error")
 
 
 def config():
@@ -24,12 +27,13 @@ def config():
 
 
 @asynccontextmanager
-async def connect():
-    if hosted.speech_provider() == "gemini":
+async def connect(provider=None):
+    provider = provider or hosted.speech_provider()
+    if provider == "gemini":
         async with gemini_voice.connect() as socket:
             yield socket
         return
-    if hosted.speech_provider() == "groq":
+    if provider == "groq":
         yield groq_voice.Stream()
         return
     from websockets.asyncio.client import connect as websocket_connect
@@ -38,6 +42,39 @@ async def connect():
                                  open_timeout=8, close_timeout=2, max_size=256_000) as socket:
         await socket.send(json.dumps(config()))
         yield socket
+
+
+@asynccontextmanager
+async def ready_session():
+    primary = hosted.speech_provider()
+    choices = [primary]
+    if primary != "groq" and os.getenv("GROQ_API_KEY"):
+        choices.append("groq")
+    async with AsyncExitStack() as active:
+        for provider in choices:
+            try:
+                async with AsyncExitStack() as attempt, asyncio.timeout(8):
+                    upstream = await attempt.enter_async_context(connect() if provider == primary else connect(provider))
+                    events = aiter(upstream)
+                    async for raw in events:
+                        kind = json.loads(raw).get("type", "")
+                        if kind == "session.updated":
+                            break
+                        if kind == "error" or kind.endswith(".failed"):
+                            raise ValueError("Transcription setup was rejected")
+                    else:
+                        raise ConnectionError("Transcription stopped before setup completed")
+                    active.push_async_callback(attempt.pop_all().aclose)
+            except Exception as error:
+                status = getattr(getattr(error, "response", None), "status_code", None)
+                logger.warning("Voice setup failed for %s (%s%s)", provider, type(error).__name__,
+                               f", HTTP {status}" if isinstance(status, int) else "")
+                continue
+            if provider != primary:
+                logger.info("Voice setup switched from %s to %s", primary, provider)
+            yield upstream, events, provider
+            return
+    raise ConnectionError("Transcription setup failed")
 
 
 async def start(socket):

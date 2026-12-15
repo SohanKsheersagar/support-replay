@@ -150,10 +150,14 @@ export class VoiceSession {
     }
     if (event.type === "reply") {
       this.toolBacked = event.tool_backed;
+      this.browserSpeech = Boolean(event.spoken_text);
       this.transcript("agent", event.text, event.handoff ? "HUMAN HANDOFF" : "", event.review_order_id,
         event.condition_prompt);
+      if (event.spoken_text) this.playback.speak(event.spoken_text, () => {
+        this.state("Browser audio is unavailable. You can continue with text.");
+      });
     }
-    if (event.type === "reply_done" && !this.playback.playing) this.state("Listening");
+    if (event.type === "reply_done" && !this.browserSpeech && !this.playback.playing) this.state("Listening");
     if (event.type === "audio_unavailable") this.state(event.reason);
   }
 

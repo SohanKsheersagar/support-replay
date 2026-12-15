@@ -1,12 +1,14 @@
 import io
 import wave
+from collections import OrderedDict
+from contextlib import asynccontextmanager
 from threading import Event
 from time import perf_counter
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import cases, gemini, groq_voice, hosted, providers, speech, store, voice_turn
+from app import cases, gemini, groq_voice, hosted, limits, providers, speech, store, transcription, voice_turn
 from app.main import app
 
 
@@ -88,3 +90,49 @@ def test_one_groq_key_handles_chat_and_committed_browser_audio(tmp_path, monkeyp
         reason = "provider timed out (TimeoutError)" if failure == "deadline" else "provider stopped early (MAX_TOKENS)"
         assert result["provider_failure"] == reason and not result["tools"]
         assert timing["reasoning_ms"] >= 0 and "model_first_ms" not in timing
+
+
+def test_failed_streaming_setup_uses_groq_and_browser_playback(tmp_path, monkeypatch):
+    monkeypatch.setattr(limits, "_WINDOWS", OrderedDict())
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("SUPPORT_REPLAY_CHAT_PROVIDER", "groq")
+    monkeypatch.setenv("SUPPORT_REPLAY_TRANSCRIPTION_PROVIDER", "gemini")
+    monkeypatch.setenv("SUPPORT_REPLAY_TRANSCRIPTION_MODEL", "gemini-transcribe-live-1")
+    monkeypatch.setenv("SUPPORT_REPLAY_TTS", "browser")
+    monkeypatch.setattr(store, "DB_PATH", tmp_path / "browser-voice.db")
+    store.initialize()
+    attempts = []
+
+    @asynccontextmanager
+    async def connect(provider=None):
+        attempts.append(provider)
+        if provider is None:
+            raise ConnectionError("Streaming voice is down")
+        yield groq_voice.Stream()
+
+    async def transcribe(_pcm):
+        assert hosted.speech_model("groq") == "whisper-large-v3-turbo"
+        return "Hello there"
+
+    monkeypatch.setattr(transcription, "connect", connect)
+    monkeypatch.setattr(groq_voice, "transcribe", transcribe)
+    monkeypatch.setattr(providers, "decide", lambda *_: {
+        "action": "conversation", "order_id": None, "answer": "Hello!", "model_first_ms": 3,
+    })
+    with TestClient(app) as browser:
+        session = browser.post("/api/sessions", json={"customer_id": "priya"}).json()
+        with browser.websocket_connect(f"/ws/voice/{session['session_id']}") as socket:
+            assert socket.receive_json()["mode"] == "groq transcription · browser voice"
+            socket.send_json({"type": "start"})
+            assert socket.receive_json()["type"] == "listening"
+            for _ in range(8):
+                socket.send_bytes(b"\1\0" * 480)
+            socket.send_json({"type": "commit"})
+            assert socket.receive_json()["type"] == "transcribing"
+            assert socket.receive_json()["text"] == "Hello there"
+            assert socket.receive_json()["spoken_text"] == "Hello!"
+            assert socket.receive_json()["type"] == "reply_done"
+            socket.send_json({"type": "end"})
+            assert socket.receive_json()["type"] == "ended"
+    assert attempts == [None, "groq"]

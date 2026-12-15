@@ -26,7 +26,9 @@ def reasoning_model():
             or CHAT_MODELS.get(provider(), CHAT_MODELS["openai"]))
 
 
-def speech_model():
+def speech_model(provider=None):
     defaults = {"gemini": "gemini-transcribe-live-1", "openai": "gpt-live-transcribe", "groq": "whisper-large-v3-turbo"}
-    default = defaults.get(speech_provider(), defaults["openai"])
-    return os.getenv("SUPPORT_REPLAY_TRANSCRIPTION_MODEL") or default
+    configured = speech_provider()
+    provider = provider or configured
+    override = os.getenv("SUPPORT_REPLAY_TRANSCRIPTION_MODEL") if provider == configured else None
+    return override or defaults.get(provider, defaults["openai"])

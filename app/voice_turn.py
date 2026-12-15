@@ -51,12 +51,16 @@ async def answer(call, turn, order_id, text, committed, fault):
         return
     await call.send("reply", turn=turn, text=outcome["answer"], tool_backed=timing["tool_backed"],
                     handoff=bool(outcome.get("ticket")), review_order_id=outcome.get("review_order_id"),
-                    condition_prompt=outcome.get("condition_prompt"))
+                    condition_prompt=outcome.get("condition_prompt"),
+                    spoken_text=speech.spoken_text(outcome["answer"]) if speech.uses_browser() and fault != "tts_unavailable" else None)
     await speak(call, turn, outcome["answer"], timing, committed, fault)
 
 
 async def speak(call, turn, text, timing, committed, fault):
     try:
+        if speech.uses_browser() and fault != "tts_unavailable":
+            await call.send("reply_done", turn=turn, timing=timing)
+            return
         for phrase in speech.phrases(text):
             if fault == "tts_unavailable":
                 raise RuntimeError("Fixture synthesis unavailable")

@@ -8,7 +8,7 @@ from time import perf_counter
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 
-from app import hosted, limits, playbooks, providers, transcription
+from app import limits, playbooks, providers, speech, transcription
 from app.access import require_session
 from app.voice_turn import answer, measure, record
 
@@ -109,9 +109,7 @@ class Call:
             event = json.loads(raw)
             kind = event.get("type", "")
             item_id = event.get("item_id")
-            if kind == "session.updated":
-                await self.send("ready", mode=f"{hosted.speech_provider() or 'fixture'} transcription · Kokoro")
-            elif kind == "transcription.preview" and event["turn"] == self.generation:
+            if kind == "transcription.preview" and event["turn"] == self.generation:
                 await self.send("partial", turn=self.generation, text=event["text"], replace=True)
             elif kind == "input_audio_buffer.committed" and self.commits:
                 self.items[item_id] = self.commits.popleft()
@@ -138,8 +136,10 @@ class Call:
         self.worker = asyncio.create_task(answer(self, turn, order_id, text, started, fault))
 
     async def live(self):
-        async with transcription.connect() as upstream:
-            tasks = [asyncio.create_task(self.read_browser(upstream)), asyncio.create_task(self.read_provider(upstream))]
+        async with transcription.ready_session() as (upstream, events, provider):
+            playback = "browser voice" if speech.uses_browser() else "Kokoro"
+            await self.send("ready", mode=f"{provider} transcription · {playback}")
+            tasks = [asyncio.create_task(self.read_browser(upstream)), asyncio.create_task(self.read_provider(events))]
             try:
                 done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                 for task in done:
@@ -187,7 +187,8 @@ async def voice(browser: WebSocket, session_id: str):
                 await call.live()
     except WebSocketDisconnect:
         pass
-    except Exception:
+    except Exception as error:
+        transcription.logger.warning("Voice connection stopped (%s)", type(error).__name__)
         with suppress(RuntimeError, WebSocketDisconnect):
             await call.send("unavailable", reason="Voice disconnected. Continue in chat or retry the call.")
     finally:

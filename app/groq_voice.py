@@ -29,7 +29,7 @@ async def transcribe(pcm):
             URL,
             headers={"Authorization": f"Bearer {os.environ['GROQ_API_KEY']}"},
             data={
-                "model": hosted.speech_model(),
+                "model": hosted.speech_model("groq"),
                 "language": "en",
                 "prompt": "English customer support about parcels. Write five-digit order numbers as consecutive digits.",
                 "response_format": "json",

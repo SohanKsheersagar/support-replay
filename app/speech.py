@@ -1,5 +1,6 @@
 """Local Kokoro inference, used from worker threads."""
 
+import os
 import re
 import threading
 from calendar import month_abbr, month_name
@@ -13,11 +14,18 @@ MONTHS["Sept"] = "September"
 ABBREVIATED_DATE = re.compile(rf"\b({'|'.join(MONTHS)})\.?(?=\s+\d{{1,2}}(?:st|nd|rd|th)?\b)")
 
 
-def phrases(text):
+def uses_browser():
+    return os.getenv("SUPPORT_REPLAY_TTS") == "browser"
+
+
+def spoken_text(text):
     text = re.sub(r"₹([\d,]+(?:\.\d{2})?)", r"\1 rupees", text)
     text = ABBREVIATED_DATE.sub(lambda match: MONTHS[match[1]], text)
-    text = re.sub(r"\b(order )([0-9]{5})\b", lambda match: match[1] + " ".join(match[2]), text, flags=re.I)
-    for sentence in re.split(r"(?<=[!?])\s+|(?<=[.])\s+(?=[A-Z])", text):
+    return re.sub(r"\b(order )([0-9]{5})\b", lambda match: match[1] + " ".join(match[2]), text, flags=re.I)
+
+
+def phrases(text):
+    for sentence in re.split(r"(?<=[!?])\s+|(?<=[.])\s+(?=[A-Z])", spoken_text(text)):
         words = sentence.split()
         for index in range(0, len(words), 18):
             yield " ".join(words[index:index + 18])

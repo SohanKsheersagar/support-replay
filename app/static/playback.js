@@ -8,6 +8,10 @@ export class Playback {
   }
 
   reset() {
+    if (this.utterance) {
+      this.utterance = null;
+      globalThis.speechSynthesis.cancel();
+    }
     for (const source of this.sources) {
       source.onended = null;
       source.stop();
@@ -25,7 +29,28 @@ export class Playback {
   }
 
   get playing() {
-    return this.sources.size > 0;
+    return Boolean(this.utterance) || this.sources.size > 0;
+  }
+
+  speak(text, unavailable) {
+    if (!globalThis.speechSynthesis || !globalThis.SpeechSynthesisUtterance) {
+      unavailable();
+      return;
+    }
+    const utterance = new SpeechSynthesisUtterance(text);
+    this.utterance = utterance;
+    utterance.lang = "en";
+    utterance.onstart = () => {
+      if (this.utterance === utterance) this.firstAudio(performance.now());
+    };
+    const finish = (callback) => {
+      if (this.utterance !== utterance) return;
+      this.utterance = null;
+      callback();
+    };
+    utterance.onend = () => finish(this.idle);
+    utterance.onerror = () => finish(unavailable);
+    globalThis.speechSynthesis.speak(utterance);
   }
 
   drain() {
