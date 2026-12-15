@@ -1,8 +1,4 @@
-from datetime import datetime, timedelta, timezone
-
-from app import commerce, store
-
-INDIA_TIME = timezone(timedelta(hours=5, minutes=30))
+from app import carrier, commerce, store
 
 def require_order(session_id, order_id):
     order = store.order_for(session_id, order_id)
@@ -12,34 +8,31 @@ def require_order(session_id, order_id):
 
 
 def latest_update(order):
-    try:
-        updated = datetime.fromisoformat(order["updated_at"])
-    except (TypeError, ValueError):
-        updated = None
-    if updated is None or updated.tzinfo is None:
+    local = carrier.local_time(order["updated_at"])
+    if local is None:
         return "I don’t have a verified carrier update time for that order.", "unresolved"
-    local = updated.astimezone(INDIA_TIME)
     time = f"{local.hour % 12 or 12}:{local.minute:02d} {'a.m.' if local.hour < 12 else 'p.m.'}"
     return (f"The last carrier update for your {order['item']} was {local:%B} {local.day}, "
             f"{local.year}, at {time} India Standard Time."), "resolved"
 
 
-def tracking(session_id, order_id, *, update_time_only=False):
+def tracking(session_id, order_id, *, update_time_only=False, delay_question=False, as_of=None):
     order = require_order(session_id, order_id)
     if update_time_only:
         answer, outcome = latest_update(order)
+        result = {"recap": answer}
     else:
-        eta = (f"The confirmed delivery window is {order['eta']}." if order["eta"]
-               else "There is no confirmed delivery estimate yet.")
-        carrier_event = order["last_event"].rstrip(".")
-        answer = f"The carrier lists your {order['item']} as {order['status']}. {eta} Latest carrier update: {carrier_event}."
+        tracking = carrier.facts(order, as_of)
+        facts = tracking["facts"]
+        if delay_question:
+            answer = f"{facts['cause']} {facts['estimate']}"
+        else:
+            answer = f"{facts['status']} {facts['estimate']} {facts['scan']}"
         outcome = "resolved"
+        result = {"carrier_facts": tracking}
     evidence = f"{answer} Carrier record updated at {order['updated_at']}."
     store.event(session_id, store.session_customer(session_id), order_id, "status_checked", "carrier_fixture", evidence)
-    result = {"answer": answer, "order": order, "outcome": outcome}
-    if update_time_only:
-        result["recap"] = answer
-    return result
+    return {**result, "answer": answer, "order": order, "outcome": outcome}
 
 
 def last_discussed_order(session_id):
@@ -71,12 +64,15 @@ STATUS_PHRASES = {
 }
 
 
-def recap(previous):
+def recap(previous, as_of=None):
     if previous.get("recap"):
         return previous["recap"]
     if order := previous.get("order"):
         status = STATUS_PHRASES[order["status"]]
         message = f"Of course. I was saying your order {status}."
+        tracking = carrier.facts(order, as_of)
+        if order.get("eta") and not tracking["current_estimate"]:
+            return f"{message} {tracking['facts']['estimate']}"
         if eta := order.get("eta"):
             eta = eta.replace("Dec ", "December ")
             if "–" in eta:

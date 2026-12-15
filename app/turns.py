@@ -14,10 +14,12 @@ DIRECT_ANSWERS = {
 }
 
 
-def run(session_id, text, channel, *, action=None, order_id=None, fault=None, timestamp=None, actor="guided", playbook_policy=None, interpret=True, provider_failure=None, conversational_reply=None, destination=None):
+def run(session_id, text, channel, *, action=None, order_id=None, fault=None, timestamp=None,
+        actor="guided", playbook_policy=None, interpret=True, provider_failure=None,
+        conversational_reply=None, destination=None, compose_tracking=None):
     session = cases.identity(session_id)
     timestamp = timestamp or cases.now()
-    last_reply = cases.last_reply(session_id) if action in {None, "repeat", "refund_destination", "list_orders"} else {}
+    last_reply = cases.last_reply(session_id) if action in {None, "repeat", "refund_destination", "list_orders", "tracking"} else {}
     if interpret and not action and fault != "reasoning_unavailable":
         action, order_id = intent.route(text, store.orders_for(session_id), order_id, cases.last_case(session).get("issue"),
                                         last_reply.get("pending_order_action"))
@@ -37,7 +39,7 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
         if playbook_policy == "any_delivered_order" and action == "tracking":
             action = "missing_delivery"
     issue = ("refund" if action in {"return", "refund_destination"} else
-             "tracking" if action == "carrier_update_time" else
+             "tracking" if action in {"carrier_update_time", "delivery_delay"} else
              action if action in intent.TOOL_ACTIONS else None)
     case_id = cases.contact(session, issue, order_id if order else None, channel, text, timestamp)
     result = {"outcome": "unresolved", "tools": []}
@@ -46,7 +48,7 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
         result.update(answer="I couldn’t interpret that request. Choose an order and use the guided actions.",
                       failure="reasoning_unavailable", provider_failure=provider_failure)
     elif action == "repeat":
-        recap = support.recap(last_reply)
+        recap = support.recap(last_reply, timestamp)
         result.update(answer=recap or "I haven’t shared a reply yet. " + SCOPE,
                       recap=recap, pending_order_action=last_reply.get("pending_order_action"))
         for key in ("refund_offer", "refund"):
@@ -87,7 +89,7 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
         answer, _ = support.latest_update(order)
         result.update(answer=f"I couldn’t refresh the carrier record. {answer}", order=order,
                       failure=fault, tools=[tool("get_order_status", order_id, error=fault)])
-    elif action == "tracking" and fault == "carrier_timeout":
+    elif action in {"tracking", "delivery_delay"} and fault == "carrier_timeout":
         result.update(answer=f"I can’t confirm the current status or ETA for your {order['item']}. "
                              f"The last verified scan was {order['last_event']} at {order['updated_at']}. "
                              "You can retry the status check or report a missing delivery.",
@@ -101,11 +103,19 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
                                                      support.operation_key(session_id, order_id, action)):
         result.update(answer="I couldn’t find an open handoff for that order. Can you tell me what happened?")
     elif missed_handoff:
-        checked = support.tracking(session_id, order_id)
+        checked = support.tracking(session_id, order_id, as_of=timestamp)
         result.update(answer=checked["answer"], failure="missed_handoff", tools=[tool("get_order_status", order_id, result=order)])
-    elif action in {"tracking", "carrier_update_time"}:
-        result.update(support.tracking(session_id, order_id, update_time_only=action == "carrier_update_time"))
+    elif action in {"tracking", "carrier_update_time", "delivery_delay"}:
+        last_order = last_reply.get("order") or {}
+        followup = last_order.get("id") == order_id and last_order.get("updated_at") == order["updated_at"]
+        result.update(support.tracking(session_id, order_id, update_time_only=action == "carrier_update_time",
+                                       delay_question=action == "delivery_delay", as_of=timestamp))
         result["tools"] = [tool("get_order_status", order_id, result=order)]
+        if action == "tracking" and followup and result["carrier_facts"]["overdue"]:
+            facts = result["carrier_facts"]["facts"]
+            result["answer"] = f"{facts['cause']} {facts['estimate']}"
+        if action in {"tracking", "delivery_delay"} and compose_tracking:
+            result["answer"] = compose_tracking(text, result, action)
     else:
         result.update(handoff(session, order, action, fault))
     result.update(case_id=case_id, channel=channel, issue=issue, actor=actor)

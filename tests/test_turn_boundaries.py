@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 import httpx
 import pytest
 
-from app import chat_models, limits, speech, store
+from app import cases, chat_models, limits, speech, store
 from app.main import app
 
 
@@ -46,7 +46,8 @@ def test_provider_rate_limit_offers_guided_tracking(browser, monkeypatch):
     assert guided["actor"] == "guided" and guided["order"]["id"] == "20532"
 
 
-def test_user_sequence_repeats_without_lookup_and_quotes_seeded_price(browser):
+def test_user_sequence_repeats_without_lookup_and_quotes_seeded_price(browser, monkeypatch):
+    monkeypatch.setattr(cases, "now", lambda: "2026-12-13T12:00:00+05:30")
     sid = start(browser)
     first = ask(browser, sid, "Can I know where the order is?")
     assert first["order"]["id"] == "20532" and "Dec 14" in first["answer"]

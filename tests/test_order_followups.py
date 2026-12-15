@@ -34,12 +34,21 @@ def decision(action, order_id=None):
     return gemini.Reply("", ("support_request", {"action": action, "order_id": order_id, "destination": None}), 1)
 
 
+def route_only(answers):
+    def generate(_instructions, _packet, _max_tokens, tools=()):
+        return next(answers) if tools else gemini.Reply("", None, 1)
+
+    return generate
+
+
 def test_chat_lists_owned_orders_and_keeps_headphones_context(browser, monkeypatch):
     answers = iter([decision("tracking"), decision("list_orders"), decision("tracking", "20531"),
                     decision("carrier_update_time", "previous"), decision("repeat"), decision("refund", "previous")])
     packets = []
 
-    def generate(_instructions, packet, *_args):
+    def generate(_instructions, packet, _max_tokens, tools=()):
+        if not tools:
+            return gemini.Reply("", None, 1)
         packets.append(packet)
         return next(answers)
 
@@ -65,7 +74,7 @@ def test_chat_lists_owned_orders_and_keeps_headphones_context(browser, monkeypat
 
 def test_order_reference_does_not_carry_over_to_a_new_session(browser, monkeypatch):
     answers = iter([decision("tracking", "20531"), decision("carrier_update_time", "previous")])
-    monkeypatch.setattr(chat_models, "generate", lambda *_args: next(answers))
+    monkeypatch.setattr(chat_models, "generate", route_only(answers))
     assert say(browser, session(browser), "Track my headphones")["order"]["id"] == "20531"
     reply = say(browser, session(browser), "When was this updated?")
     assert "Which order" in reply["answer"] and not reply["tools"]
@@ -93,7 +102,7 @@ def test_kokoro_gets_full_months_and_spoken_order_digits():
 def test_voice_can_speak_an_update_for_the_order_from_chat(browser, monkeypatch):
     answers = iter([decision("tracking", "20531"), gemini.Reply(
         "", ("get_carrier_update_time", {"order_id": "previous"}), 1)])
-    monkeypatch.setattr(chat_models, "generate", lambda *_args: next(answers))
+    monkeypatch.setattr(chat_models, "generate", route_only(answers))
 
     async def transcribe(_pcm):
         return "When was this updated?"
