@@ -17,7 +17,7 @@ DIRECT_ANSWERS = {
 def run(session_id, text, channel, *, action=None, order_id=None, fault=None, timestamp=None, actor="guided", playbook_policy=None, interpret=True, provider_failure=None, conversational_reply=None, destination=None):
     session = cases.identity(session_id)
     timestamp = timestamp or cases.now()
-    last_reply = cases.last_reply(session_id) if action in {None, "repeat", "refund_destination"} else {}
+    last_reply = cases.last_reply(session_id) if action in {None, "repeat", "refund_destination", "list_orders"} else {}
     if interpret and not action and fault != "reasoning_unavailable":
         action, order_id = intent.route(text, store.orders_for(session_id), order_id, cases.last_case(session).get("issue"),
                                         last_reply.get("pending_order_action"))
@@ -37,6 +37,7 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
         if playbook_policy == "any_delivered_order" and action == "tracking":
             action = "missing_delivery"
     issue = ("refund" if action in {"return", "refund_destination"} else
+             "tracking" if action == "carrier_update_time" else
              action if action in intent.TOOL_ACTIONS else None)
     case_id = cases.contact(session, issue, order_id if order else None, channel, text, timestamp)
     result = {"outcome": "unresolved", "tools": []}
@@ -55,6 +56,11 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
         result.update(answer="Ask for a return for the selected order first, then choose where the demo refund goes.")
     elif action == "conversation":
         result.update(answer=conversational_reply, conversation_only=True)
+    elif action == "list_orders":
+        orders, answer = support.list_orders(session_id)
+        result.update(answer=answer, outcome="resolved", orders=orders,
+                      pending_order_action=last_reply.get("pending_order_action"),
+                      tools=[{"name": "list_orders", "arguments": {}, "result": orders, "error": None}])
     elif action in DIRECT_ANSWERS:
         result.update(answer=DIRECT_ANSWERS[action])
         if action == "order_unavailable":
@@ -65,6 +71,8 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
         result.update(answer="I can’t find that order in the selected demo account.", failure="order_unavailable")
     elif action in {"price", "payment", "order_details"}:
         result.update(commerce.describe(order, action))
+    elif action == "refund_info":
+        result.update(commerce.refund_information(session, order), order=order)
     elif action == "return" or (action == "refund" and order["status"] == "delivered"):
         result.update(commerce.return_offer(session, order))
     elif action == "refund_destination":
@@ -75,6 +83,10 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
                           failure="refund_unconfirmed")
     elif not action:
         result.update(answer="Would you like tracking, help with a missing parcel, or refund review?")
+    elif action == "carrier_update_time" and fault == "carrier_timeout":
+        answer, _ = support.latest_update(order)
+        result.update(answer=f"I couldn’t refresh the carrier record. {answer}", order=order,
+                      failure=fault, tools=[tool("get_order_status", order_id, error=fault)])
     elif action == "tracking" and fault == "carrier_timeout":
         result.update(answer=f"I can’t confirm the current status or ETA for your {order['item']}. "
                              f"The last verified scan was {order['last_event']} at {order['updated_at']}. "
@@ -91,8 +103,8 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
     elif missed_handoff:
         checked = support.tracking(session_id, order_id)
         result.update(answer=checked["answer"], failure="missed_handoff", tools=[tool("get_order_status", order_id, result=order)])
-    elif action == "tracking":
-        result.update(support.tracking(session_id, order_id))
+    elif action in {"tracking", "carrier_update_time"}:
+        result.update(support.tracking(session_id, order_id, update_time_only=action == "carrier_update_time"))
         result["tools"] = [tool("get_order_status", order_id, result=order)]
     else:
         result.update(handoff(session, order, action, fault))

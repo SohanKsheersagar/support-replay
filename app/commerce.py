@@ -32,6 +32,12 @@ def spoken_date(value):
     return f"{value.strftime('%B')} {value.day}"
 
 
+def recent_orders(orders):
+    summaries = [{"id": order["id"], "item": order["item"],
+                  "placed_on": SEED["orders"].get(order["id"], {}).get("placed_on")} for order in orders]
+    return sorted(summaries, key=lambda order: (order["placed_on"] or "", order["id"]), reverse=True)
+
+
 def details(order):
     record = SEED["orders"].get(order["id"])
     if not record:
@@ -104,6 +110,14 @@ def return_offer(session, order):
                   f"({record['payment']}) or in your store wallet?",
         "outcome": "unresolved", "refund_offer": {"order_id": order["id"], "amount": record["total"]},
     }
+
+
+def refund_information(session, order):
+    if order["status"] == "delivered":
+        return return_offer(session, order)
+    return {"answer": f"A refund for your {order['item']} would need a review by the support team. "
+                      f"To start a review, you can ask me to request a refund for the {order['item']}.",
+            "outcome": "resolved"}
 
 
 def missing_dispute(db, session, order_id):

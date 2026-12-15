@@ -1,5 +1,8 @@
-from app import store
+from datetime import datetime, timedelta, timezone
 
+from app import commerce, store
+
+INDIA_TIME = timezone(timedelta(hours=5, minutes=30))
 
 def require_order(session_id, order_id):
     order = store.order_for(session_id, order_id)
@@ -8,15 +11,54 @@ def require_order(session_id, order_id):
     return order
 
 
-def tracking(session_id, order_id):
+def latest_update(order):
+    try:
+        updated = datetime.fromisoformat(order["updated_at"])
+    except (TypeError, ValueError):
+        updated = None
+    if updated is None or updated.tzinfo is None:
+        return "I don’t have a verified carrier update time for that order.", "unresolved"
+    local = updated.astimezone(INDIA_TIME)
+    time = f"{local.hour % 12 or 12}:{local.minute:02d} {'a.m.' if local.hour < 12 else 'p.m.'}"
+    return (f"The last carrier update for your {order['item']} was {local:%B} {local.day}, "
+            f"{local.year}, at {time} India Standard Time."), "resolved"
+
+
+def tracking(session_id, order_id, *, update_time_only=False):
     order = require_order(session_id, order_id)
-    eta = (f"The confirmed delivery window is {order['eta']}." if order["eta"]
-           else "There is no confirmed delivery estimate yet.")
-    carrier_event = order["last_event"].rstrip(".")
-    answer = f"The carrier lists your {order['item']} as {order['status']}. {eta} Latest carrier update: {carrier_event}."
+    if update_time_only:
+        answer, outcome = latest_update(order)
+    else:
+        eta = (f"The confirmed delivery window is {order['eta']}." if order["eta"]
+               else "There is no confirmed delivery estimate yet.")
+        carrier_event = order["last_event"].rstrip(".")
+        answer = f"The carrier lists your {order['item']} as {order['status']}. {eta} Latest carrier update: {carrier_event}."
+        outcome = "resolved"
     evidence = f"{answer} Carrier record updated at {order['updated_at']}."
     store.event(session_id, store.session_customer(session_id), order_id, "status_checked", "carrier_fixture", evidence)
-    return {"answer": answer, "order": order, "outcome": "resolved"}
+    result = {"answer": answer, "order": order, "outcome": outcome}
+    if update_time_only:
+        result["recap"] = answer
+    return result
+
+
+def last_discussed_order(session_id):
+    with store.connect() as db:
+        row = db.execute(
+            """SELECT order_id FROM (
+                 SELECT COALESCE(json_extract(detail, '$.order.id'), json_extract(detail, '$.order_details.order_id'),
+                                 json_extract(detail, '$.refund_offer.order_id'), json_extract(detail, '$.refund.order_id'),
+                                 json_extract(detail, '$.replacement.order_id')) AS order_id
+                 FROM case_events WHERE session_id=? AND kind='reply' ORDER BY id DESC
+               ) WHERE order_id IS NOT NULL LIMIT 1""", (session_id,),
+        ).fetchone()
+    return row["order_id"] if row else None
+
+
+def list_orders(session_id):
+    orders = commerce.recent_orders(store.orders_for(session_id))
+    answer = " ".join(f"{row['item'].capitalize()}, order {row['id']}." for row in orders)
+    return orders, f"Here are your orders, newest first. {answer}" if orders else "This demo account has no orders."
 
 
 STATUS_PHRASES = {

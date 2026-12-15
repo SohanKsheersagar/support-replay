@@ -13,7 +13,7 @@ from app import cases, store, turns
 FIXTURES = store.FIXTURES.parent
 SPLITS = {"development": "golden_dev.json", "held-out": "golden_heldout.json"}
 CATEGORIES = {"tracking": 4, "delay": 3, "dispute": 4, "refund": 3, "identity": 3, "fault": 3}
-TOOLS = {"get_order_status", "create_support_ticket"}
+TOOLS = {"get_order_status", "create_support_ticket", "list_orders"}
 OUTCOMES = {"resolved", "handed_off", "unresolved"}
 START = datetime(2026, 12, 12, 10, tzinfo=timezone.utc)
 

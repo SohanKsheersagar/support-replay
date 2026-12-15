@@ -2,15 +2,21 @@
 
 import re
 import threading
+from calendar import month_abbr, month_name
 
 RATE = 24000
 VOICE = "af_heart"
 _lock = threading.Lock()
 _pipeline = None
+MONTHS = {short: full for short, full in zip(month_abbr[1:], month_name[1:]) if short != full}
+MONTHS["Sept"] = "September"
+ABBREVIATED_DATE = re.compile(rf"\b({'|'.join(MONTHS)})\.?(?=\s+\d{{1,2}}(?:st|nd|rd|th)?\b)")
 
 
 def phrases(text):
     text = re.sub(r"₹([\d,]+(?:\.\d{2})?)", r"\1 rupees", text)
+    text = ABBREVIATED_DATE.sub(lambda match: MONTHS[match[1]], text)
+    text = re.sub(r"\b(order )([0-9]{5})\b", lambda match: match[1] + " ".join(match[2]), text, flags=re.I)
     for sentence in re.split(r"(?<=[!?])\s+|(?<=[.])\s+(?=[A-Z])", text):
         words = sentence.split()
         for index in range(0, len(words), 18):

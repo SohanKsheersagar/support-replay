@@ -42,7 +42,8 @@ def decide(session, text, selected_order=None, *, interactive=True):
         reply = chat_models.generate(conversation.INSTRUCTIONS, context, 700, TOOLS)
     else:
         reply = openai_tool(conversation.INSTRUCTIONS, context, started)
-    return {**conversation.proposal(reply, session, text, orders, focus), "model_first_ms": reply.first_ms}
+    return {**conversation.proposal(reply, session, text, orders, focus, context["last_order_id"]),
+            "model_first_ms": reply.first_ms}
 
 
 def openai_tool(instructions, context, started):
