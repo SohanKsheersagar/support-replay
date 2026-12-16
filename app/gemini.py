@@ -8,6 +8,7 @@ from time import perf_counter
 import httpx
 
 ROOT = "https://generativelanguage.googleapis.com/v1beta/models"
+_client = httpx.Client(timeout=8, limits=httpx.Limits(keepalive_expiry=20))
 
 
 @dataclass
@@ -38,8 +39,8 @@ def generate(model, instructions, messages, max_tokens, tools=()):
             for tool in tools
         ]}]
     started = perf_counter()
-    with httpx.stream("POST", f"{ROOT}/{model}:streamGenerateContent", params={"alt": "sse"},
-                      headers=headers, json=body, timeout=8) as response:
+    with _client.stream("POST", f"{ROOT}/{model}:streamGenerateContent", params={"alt": "sse"},
+                        headers=headers, json=body) as response:
         response.raise_for_status()
         return read_stream(response.iter_lines(), started)
 

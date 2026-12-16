@@ -109,12 +109,12 @@ def test_kokoro_gets_full_months_and_spoken_order_digits():
 def test_voice_can_speak_an_update_for_the_order_from_chat(browser, monkeypatch):
     answers = iter([decision("tracking", "20531"), gemini.Reply(
         "", ("get_carrier_update_time", {"order_id": "previous"}), 1)])
+    rewrites = []
+
     def generate(_instructions, packet, _max_tokens, tools=()):
         if tools:
             return next(answers)
-        if packet["request"] == "carrier_update_time":
-            assert "your headphones was December 11, 2026" in packet["verified_result"]
-            return gemini.Reply("The carrier checked in on December 11, 2026 at 6:20 p.m. India Standard Time.", None, 1)
+        rewrites.append(packet["request"])
         return gemini.Reply("", None, 1)
 
     monkeypatch.setattr(chat_models, "generate", generate)
@@ -141,13 +141,15 @@ def test_voice_can_speak_an_update_for_the_order_from_chat(browser, monkeypatch)
         call.send_json({"type": "commit"})
         assert call.receive_json()["type"] == "transcribing"
         assert call.receive_json()["text"] == "When was this updated?"
-        assert call.receive_json()["text"].startswith("The carrier checked in on December 11, 2026")
+        answer = call.receive_json()["text"]
+        assert answer == "The last carrier update for your headphones was December 11, 2026, at 6:20 p.m. India Standard Time."
         while (event := call.receive()).get("bytes"):
             pass
         assert "reply_done" in event["text"]
         call.send_json({"type": "end"})
         assert call.receive_json()["type"] == "ended"
-    assert "The carrier checked in on December 11, 2026" in " ".join(phrases)
+    assert " ".join(phrases) == answer
+    assert rewrites == ["tracking"]
 
 
 def test_live_refund_reply_uses_the_receipt_after_it_is_committed(browser, monkeypatch):

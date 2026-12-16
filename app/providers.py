@@ -113,11 +113,15 @@ def support_reply(dialogue, question, result, action):
 
 def execute(session, text, channel, proposal, fault=None, timestamp=None, version=None, draft_text=None,
             *, conversational=True):
-    compose = partial(support_reply, proposal["dialogue"]) if conversational and "dialogue" in proposal else None
+    action = proposal["action"]
+    exact_timestamp = channel == "voice" and action == "carrier_update_time" and proposal["order_id"] is not None
+    compose = None
+    if conversational and not exact_timestamp and "dialogue" in proposal:
+        compose = partial(support_reply, proposal["dialogue"])
     # The intentionally faulty baseline is available through explicit reviewer playback.
     active = version or session["skill_version"]
     policy = playbooks.policy(active, draft_text) if version or active != playbooks.BASELINE else None
-    return turns.run(session["id"], text, channel, action=proposal["action"], order_id=proposal["order_id"],
+    return turns.run(session["id"], text, channel, action=action, order_id=proposal["order_id"],
                      fault=fault, timestamp=timestamp, actor=proposal.get("actor", "ai"),
                      playbook_policy=policy,
                      interpret=False, conversational_reply=proposal.get("answer"),

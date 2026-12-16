@@ -55,7 +55,7 @@ def test_gemini_http_request_declares_tools_and_reads_complete_arguments(monkeyp
         ]})))
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        monkeypatch.setattr(gemini.httpx, "stream", client.stream)
+        monkeypatch.setattr(gemini, "_client", client)
         result = chat_models.generate("Interpret this request", {"caller": "Track my shoes"}, 500, providers.TOOLS)
     assert result.call == ("get_order_status", {"order_id": "10421"})
     assert result.first_ms >= 0

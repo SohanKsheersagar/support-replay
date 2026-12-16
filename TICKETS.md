@@ -27,6 +27,7 @@ For each ticket, record implementation and test results here. Commit and push th
 | SR-21 | Done | Add a shared store handbook and enforce the 14-day return window, item condition, and final-sale rules in chat, voice, and refund writes. |
 | SR-22 | Done | Restore voice in the lightweight Render image with a transcription setup fallback and browser speech playback. |
 | SR-23 | Deployed · provider quota observed | Deploy Kokoro on Vercel, persist reviewer state and deployment budgets in Neon, and test the live chat and call flows. |
+| SR-24 | Implemented · hosted timing pending | Reduce time to the first spoken reply while retaining context, verified facts, and Kokoro. |
 
 The initial guided support foundation is published in commit `250a5bb`. It passed nine tests and three seed replay cases.
 
