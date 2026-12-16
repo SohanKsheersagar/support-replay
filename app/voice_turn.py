@@ -10,6 +10,10 @@ REASONING_TIMEOUT_SECONDS = 6
 SYNTHESIS_TIMEOUT_SECONDS = 12
 
 
+def render_timed(phrase):
+    return speech.render(phrase), perf_counter()
+
+
 class FirstPhrase:
     def __init__(self):
         self.loop = asyncio.get_running_loop()
@@ -17,8 +21,11 @@ class FirstPhrase:
         self.phrase = None
         self.task = None
         self.started = None
+        self.reply_token_at = None
 
     def prepare(self, text, *, complete):
+        if not complete and self.reply_token_at is None:
+            self.reply_token_at = perf_counter()
         if not self.closed and self.task is None:
             self.loop.call_soon_threadsafe(self.start, text, complete)
 
@@ -31,7 +38,7 @@ class FirstPhrase:
             return
         self.phrase = first
         self.started = perf_counter()
-        self.task = asyncio.create_task(asyncio.wait_for(asyncio.to_thread(speech.render, first),
+        self.task = asyncio.create_task(asyncio.wait_for(asyncio.to_thread(render_timed, first),
                                                         SYNTHESIS_TIMEOUT_SECONDS))
 
     def close(self):
@@ -49,7 +56,7 @@ def record(session, kind, detail):
 def measure(session, message, fixture):
     name = message.get("name")
     value = message.get("ms")
-    if name in {"first_audible", "interruption_stop"} and isinstance(value, (int, float)) and 0 <= value <= 60000:
+    if name in {"first_audible", "chunk_to_playback", "speech_to_transcript", "interruption_stop"} and isinstance(value, (int, float)) and 0 <= value <= 60000:
         record(session, "browser_timing", {"name": name, "ms": round(value, 1), "turn": message.get("turn"),
                                            "tool_backed": message.get("tool_backed") is True, "fixture": fixture})
 
@@ -69,12 +76,16 @@ async def run_reply(call, turn, order_id, text, committed, fault, preview):
     preview_options = {"preview": preview.prepare} if preview else {}
     proposal = None
     provider_failure = None
+    token_at = None
     if not call.fixture:
         try:
             proposal = await asyncio.wait_for(asyncio.to_thread(providers.decide, call.session, text, order_id,
                                                                 **preview_options),
                                               REASONING_TIMEOUT_SECONDS)
             timing["model_first_ms"] = proposal["model_first_ms"]
+            token_at = proposal.get("model_first_at")
+            if token_at is not None:
+                timing["transcription_to_first_token_ms"] = round((token_at - started) * 1000, 1)
         except Exception as error:
             fault = "reasoning_unavailable"
             provider_failure = providers.failure_reason(error)
@@ -97,29 +108,43 @@ async def run_reply(call, turn, order_id, text, committed, fault, preview):
                     handoff=bool(outcome.get("ticket")), review_order_id=outcome.get("review_order_id"),
                     condition_prompt=outcome.get("condition_prompt"),
                     spoken_text=speech.spoken_text(outcome["answer"]) if speech.uses_browser() and fault != "tts_unavailable" else None)
-    await speak(call, turn, outcome["answer"], timing, committed, fault, preview)
+    await speak(call, turn, outcome["answer"], timing, committed, fault, preview, token_at)
 
 
-async def speak(call, turn, text, timing, committed, fault, preview=None):
+async def speak(call, turn, text, timing, committed, fault, preview=None, token_at=None):
+    recorded = False
     try:
         if speech.uses_browser() and fault != "tts_unavailable":
+            recorded = True
+            await asyncio.to_thread(record, call.session, "turn_timing", timing)
             await call.send("reply_done", turn=turn, timing=timing)
             return
         for index, phrase in enumerate(speech.phrases(text)):
             if fault == "tts_unavailable":
                 raise RuntimeError("Fixture synthesis unavailable")
             if index == 0 and preview and preview.phrase == phrase:
-                timing["first_synthesis_started_ms"] = round((preview.started - committed) * 1000, 1)
-                audio = await preview.task
+                phrase_started = preview.started
+                timing["first_synthesis_started_ms"] = round((phrase_started - committed) * 1000, 1)
+                audio, tts_finished = await preview.task
             else:
                 if index == 0 and preview:
                     preview.close()
-                audio = await asyncio.wait_for(asyncio.to_thread(speech.render, phrase), SYNTHESIS_TIMEOUT_SECONDS)
+                phrase_started = perf_counter() if index == 0 else None
+                audio, tts_finished = await asyncio.wait_for(
+                    asyncio.to_thread(render_timed, phrase), SYNTHESIS_TIMEOUT_SECONDS)
             if turn != call.generation:
                 return
             if "first_tts_ms" not in timing:
                 timing["first_tts_ms"] = round((perf_counter() - committed) * 1000, 1)
+                timing["kokoro_first_chunk_ms"] = round((tts_finished - phrase_started) * 1000, 1)
+                if not call.fixture and token_at is not None:
+                    timing["first_token_to_first_phrase_ms"] = round((phrase_started - token_at) * 1000, 1)
+                    if preview and preview.reply_token_at is not None:
+                        timing["reply_token_to_first_phrase_ms"] = round(
+                            (phrase_started - preview.reply_token_at) * 1000, 1)
             await call.browser.send_bytes(struct.pack("<I", turn) + audio)
+        recorded = True
+        await asyncio.to_thread(record, call.session, "turn_timing", timing)
         await call.send("reply_done", turn=turn, timing=timing)
     except asyncio.CancelledError:
         raise
@@ -128,4 +153,5 @@ async def speak(call, turn, text, timing, committed, fault, preview=None):
                                 {"failure": "tts_unavailable", "cause": type(error).__name__})
         await call.send("audio_unavailable", turn=turn, reason="Spoken audio is unavailable. You can continue with text.")
     finally:
-        await asyncio.shield(asyncio.to_thread(record, call.session, "turn_timing", timing))
+        if not recorded:
+            await asyncio.shield(asyncio.to_thread(record, call.session, "turn_timing", timing))

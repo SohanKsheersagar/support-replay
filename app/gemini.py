@@ -16,6 +16,7 @@ class Reply:
     text: str
     call: tuple[str, dict] | None
     first_ms: float | None
+    first_at: float | None = None
 
 
 class IncompleteReply(ValueError):
@@ -46,7 +47,7 @@ def generate(model, instructions, messages, max_tokens, tools=(), *, preview=Non
 
 
 def read_stream(lines, started, *, preview=None):
-    first_ms = finish = call = None
+    first_ms = first_at = finish = call = None
     text = []
     for line in lines:
         if not line.startswith("data:"):
@@ -58,7 +59,8 @@ def read_stream(lines, started, *, preview=None):
                 if part.get("thought"):
                     continue
                 if first_ms is None:
-                    first_ms = (perf_counter() - started) * 1000
+                    first_at = perf_counter()
+                    first_ms = (first_at - started) * 1000
                 if "functionCall" in part:
                     if call is not None:
                         raise ValueError("Multiple model tool calls")
@@ -73,4 +75,4 @@ def read_stream(lines, started, *, preview=None):
                         preview("".join(text), complete=False)
     if finish != "STOP":
         raise IncompleteReply(finish)
-    return Reply("".join(text), call, first_ms)
+    return Reply("".join(text), call, first_ms, first_at)

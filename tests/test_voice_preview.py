@@ -69,6 +69,10 @@ def test_kokoro_starts_during_gemini_stream_and_speaks_the_approved_reply(tmp_pa
     assert rendered.count(opening) == 1
     assert [text for kind, text in delivered if kind == "audio"] == list(speech.phrases(reply))
     timing = delivered[-1][1]["timing"]
+    assert timing["transcription_to_first_token_ms"] >= 0
+    assert timing["first_token_to_first_phrase_ms"] >= 0
+    assert timing["reply_token_to_first_phrase_ms"] >= 0
+    assert timing["kokoro_first_chunk_ms"] >= 0
     if "99" in rest:
         assert "99" not in reply and delivered[1][1] != opening
         assert "first_synthesis_started_ms" not in timing

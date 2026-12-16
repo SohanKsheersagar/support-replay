@@ -48,7 +48,8 @@ def decide(session, text, selected_order=None, *, interactive=True, preview=None
     reply = model_reply(conversation.INSTRUCTIONS, context, 700, TOOLS, preview=preview)
     return {**conversation.proposal(reply, session, text, orders, focus, context["last_order_id"]),
             "dialogue": {key: context[key] for key in ("earlier_summary", "recent_conversation", "order_choices")},
-            "model_first_ms": reply.first_ms}
+            "model_first_ms": reply.first_ms,
+            "model_first_at": reply.first_at}
 
 
 def model_reply(instructions, context, max_tokens, tools=(), *, preview=None):

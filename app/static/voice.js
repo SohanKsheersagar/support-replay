@@ -30,6 +30,7 @@ export class VoiceSession {
     this.playback = new Playback(this.context, (at) => {
       this.state("Speaking");
       if (this.speechEnd !== undefined) this.measure("first_audible", at - this.speechEnd, this.turn);
+      if (this.firstChunkAt !== undefined) this.measure("chunk_to_playback", at - this.firstChunkAt, this.turn);
     }, () => this.ready && this.state("Listening"));
     if (!this.fixture) {
       await this.context.audioWorklet.addModule("/static/pcm-worklet.js");
@@ -122,7 +123,10 @@ export class VoiceSession {
   receive(data) {
     if (data instanceof ArrayBuffer) {
       const turn = new DataView(data).getUint32(0, true);
-      if (turn === this.turn) this.playback.append(new Int16Array(data, 4));
+      if (turn === this.turn) {
+        if (this.firstChunkAt === undefined) this.firstChunkAt = performance.now();
+        this.playback.append(new Int16Array(data, 4));
+      }
       return;
     }
     const event = JSON.parse(data);
@@ -133,6 +137,8 @@ export class VoiceSession {
     }
     if (event.type === "listening") {
       this.turn = event.turn;
+      this.firstChunkAt = undefined;
+      this.toolBacked = false;
       this.state("Listening");
     }
     if (event.turn !== this.turn) return;
@@ -145,6 +151,7 @@ export class VoiceSession {
       this.state(`Transcribing… ${this.partial}`);
     }
     if (event.type === "transcript") {
+      if (this.speechEnd !== undefined) this.measure("speech_to_transcript", performance.now() - this.speechEnd, this.turn);
       this.transcript("customer", event.text);
       this.state("Preparing reply…");
     }

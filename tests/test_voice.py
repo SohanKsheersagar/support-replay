@@ -45,12 +45,15 @@ def test_voice_stream_sends_ordered_audio_and_keeps_timing(browser, monkeypatch)
         assert struct.unpack("<I", socket.receive_bytes()[:4])[0] == reply["turn"]
         while (event := socket.receive()).get("bytes"):
             assert struct.unpack("<I", event["bytes"][:4])[0] == reply["turn"]
-        assert "first_tts_ms" in event["text"]
+        assert "first_tts_ms" in event["text"] and "kokoro_first_chunk_ms" in event["text"]
+        socket.send_json({"type": "measurement", "name": "speech_to_transcript", "ms": 11, "turn": reply["turn"]})
+        socket.send_json({"type": "measurement", "name": "chunk_to_playback", "ms": 19, "turn": reply["turn"]})
         socket.send_json({"type": "measurement", "name": "first_audible", "ms": 42, "turn": reply["turn"]})
         socket.send_json({"type": "end"})
         assert socket.receive_json()["type"] == "ended"
     events = cases.evidence(cases.identity(sid))
-    assert any(row["kind"] == "browser_timing" and row["detail"]["ms"] == 42 for row in events)
+    recorded = {(row["detail"]["name"], row["detail"]["ms"]) for row in events if row["kind"] == "browser_timing"}
+    assert {("speech_to_transcript", 11), ("chunk_to_playback", 19), ("first_audible", 42)} <= recorded
 
 
 def test_long_carrier_reply_keeps_every_word_in_short_audio_chunks():
