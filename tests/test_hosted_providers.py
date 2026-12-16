@@ -79,7 +79,7 @@ def test_browser_voice_routes_gemini_partial_and_final_to_shared_engine(tmp_path
     store.initialize()
     monkeypatch.setattr(speech, "warm", lambda: None)
     monkeypatch.setattr(speech, "render", lambda _: b"\0\0" * 480)
-    monkeypatch.setattr(providers, "decide", lambda *_args: {
+    monkeypatch.setattr(providers, "decide", lambda *_args, **_kwargs: {
         "action": "tracking", "order_id": "10421", "model_first_ms": 3,
     })
 

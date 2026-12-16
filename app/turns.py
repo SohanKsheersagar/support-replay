@@ -15,7 +15,8 @@ DIRECT_ANSWERS = {
 
 def run(session_id, text, channel, *, action=None, order_id=None, fault=None, timestamp=None,
         actor="guided", playbook_policy=None, interpret=True, provider_failure=None,
-        conversational_reply=None, destination=None, condition=None, topic="overview", compose_reply=None):
+        conversational_reply=None, destination=None, condition=None, topic="overview", compose_reply=None,
+        on_answer=None):
     session = cases.identity(session_id)
     timestamp = timestamp or cases.now()
     last_reply = cases.last_reply(session_id) if action in {None, "repeat", "refund_destination", "list_orders", "tracking"} else {}
@@ -136,6 +137,8 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
     if compose_reply and not result.get("policy_id") and action not in {"conversation", "order_help_unverified"} and fault != "reasoning_unavailable":
         result["answer"] = compose_reply(text, result, action)
     result.update(case_id=case_id, channel=channel, issue=issue, actor=actor)
+    if on_answer:
+        on_answer(result["answer"], complete=True)
     cases.reply(session, case_id, channel, result, timestamp)
     return result
 

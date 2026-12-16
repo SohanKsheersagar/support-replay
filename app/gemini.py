@@ -24,7 +24,7 @@ class IncompleteReply(ValueError):
         self.finish_reason = finish_reason
 
 
-def generate(model, instructions, messages, max_tokens, tools=()):
+def generate(model, instructions, messages, max_tokens, tools=(), *, preview=None):
     headers = {"x-goog-api-key": os.environ["GEMINI_API_KEY"]}
     body = {
         "systemInstruction": {"parts": [{"text": instructions}]},
@@ -42,10 +42,10 @@ def generate(model, instructions, messages, max_tokens, tools=()):
     with _client.stream("POST", f"{ROOT}/{model}:streamGenerateContent", params={"alt": "sse"},
                         headers=headers, json=body) as response:
         response.raise_for_status()
-        return read_stream(response.iter_lines(), started)
+        return read_stream(response.iter_lines(), started, preview=preview)
 
 
-def read_stream(lines, started):
+def read_stream(lines, started, *, preview=None):
     first_ms = finish = call = None
     text = []
     for line in lines:
@@ -64,8 +64,13 @@ def read_stream(lines, started):
                         raise ValueError("Multiple model tool calls")
                     fn = part["functionCall"]
                     call = (fn["name"], fn.get("args", {}))
+                    if (preview and call[0] == "conversational_reply" and isinstance(call[1], dict)
+                            and isinstance(call[1].get("text"), str)):
+                        preview(call[1]["text"], complete=True)
                 elif part.get("text"):
                     text.append(part["text"])
+                    if preview:
+                        preview("".join(text), complete=False)
     if finish != "STOP":
         raise IncompleteReply(finish)
     return Reply("".join(text), call, first_ms)

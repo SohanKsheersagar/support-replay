@@ -28,6 +28,7 @@ For each ticket, record implementation and test results here. Commit and push th
 | SR-22 | Done | Restore voice in the lightweight Render image with a transcription setup fallback and browser speech playback. |
 | SR-23 | Deployed · provider quota observed | Deploy Kokoro on Vercel, persist reviewer state and deployment budgets in Neon, and test the live chat and call flows. |
 | SR-24 | Deployed · hosted timing verified | Reduce time to the first spoken reply while retaining context, verified facts, and Kokoro. |
+| SR-25 | Implemented · hosted check pending | Start rendering the first Kokoro phrase during Gemini's response and release it only when the final verified reply contains that phrase. |
 
 The initial guided support foundation is published in commit `250a5bb`. It passed nine tests and three seed replay cases.
 

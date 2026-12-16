@@ -39,19 +39,21 @@ def client():
     return OpenAI(timeout=8, max_retries=0)
 
 
-def decide(session, text, selected_order=None, *, interactive=True):
+def decide(session, text, selected_order=None, *, interactive=True, preview=None):
     if interactive:
         limits.live_reasoning()
     orders = {row["id"]: row for row in store.orders_for(session["id"])}
     focus = cases.last_case(session)
     context = conversation.packet(session, text, orders, selected_order, focus, summarize if interactive else None)
-    reply = model_reply(conversation.INSTRUCTIONS, context, 700, TOOLS)
+    reply = model_reply(conversation.INSTRUCTIONS, context, 700, TOOLS, preview=preview)
     return {**conversation.proposal(reply, session, text, orders, focus, context["last_order_id"]),
             "dialogue": {key: context[key] for key in ("earlier_summary", "recent_conversation", "order_choices")},
             "model_first_ms": reply.first_ms}
 
 
-def model_reply(instructions, context, max_tokens, tools=()):
+def model_reply(instructions, context, max_tokens, tools=(), *, preview=None):
+    if preview and hosted.provider() == "gemini":
+        return chat_models.generate(instructions, context, max_tokens, tools, preview=preview)
     if hosted.provider() in {"gemini", "groq"}:
         return chat_models.generate(instructions, context, max_tokens, tools)
     return openai_reply(instructions, context, tools)
@@ -84,7 +86,7 @@ def openai_reply(instructions, context, tools):
     return gemini.Reply("".join(text), selected, first_event_ms)
 
 
-def support_reply(dialogue, question, result, action):
+def support_reply(dialogue, question, result, action, *, preview=None):
     facts = result.get("carrier_facts", {}).get("facts", {})
     fallback = result["answer"]
     choices = dialogue["order_choices"] if result.get("pending_order_action") and not result.get("orders") else []
@@ -96,7 +98,7 @@ def support_reply(dialogue, question, result, action):
                "outcome": result["outcome"], "reference": reference, "order_choices": choices}
     try:
         limits.live_reasoning()
-        reply = model_reply(SUPPORT_REPLY, context, 400)
+        reply = model_reply(SUPPORT_REPLY, context, 400, preview=preview)
     except Exception:
         return fallback
     wording = conversation.plain_reply(reply.text)
@@ -112,12 +114,12 @@ def support_reply(dialogue, question, result, action):
 
 
 def execute(session, text, channel, proposal, fault=None, timestamp=None, version=None, draft_text=None,
-            *, conversational=True):
+            *, conversational=True, preview=None):
     action = proposal["action"]
     exact_timestamp = channel == "voice" and action == "carrier_update_time" and proposal["order_id"] is not None
     compose = None
     if conversational and not exact_timestamp and "dialogue" in proposal:
-        compose = partial(support_reply, proposal["dialogue"])
+        compose = partial(support_reply, proposal["dialogue"], preview=preview)
     # The intentionally faulty baseline is available through explicit reviewer playback.
     active = version or session["skill_version"]
     policy = playbooks.policy(active, draft_text) if version or active != playbooks.BASELINE else None
@@ -126,7 +128,7 @@ def execute(session, text, channel, proposal, fault=None, timestamp=None, versio
                      playbook_policy=policy,
                      interpret=False, conversational_reply=proposal.get("answer"),
                      destination=proposal.get("destination"), condition=proposal.get("condition"),
-                     topic=proposal.get("topic", "overview"), compose_reply=compose)
+                     topic=proposal.get("topic", "overview"), compose_reply=compose, on_answer=preview)
 
 
 def rate_limit_delay(error):

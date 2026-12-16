@@ -29,11 +29,11 @@ def prepare(instructions, packet):
     return instructions, messages
 
 
-def generate(instructions, packet, max_tokens, tools=()):
+def generate(instructions, packet, max_tokens, tools=(), *, preview=None):
     model = hosted.reasoning_model()
     instructions, messages = prepare(instructions, packet)
     if hosted.provider() == "gemini":
-        return gemini.generate(model, instructions, messages, max_tokens, tools)
+        return gemini.generate(model, instructions, messages, max_tokens, tools, preview=preview)
     if hosted.provider() != "groq":
         raise ValueError("No compatible chat provider configured")
     body = {
