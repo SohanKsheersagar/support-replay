@@ -230,13 +230,15 @@ def test_rate_limit_and_benchmark_backoff_apply_exponential_jitter(monkeypatch):
     assert voice_latency.backoff_delay("Transcription is unavailable", 2) == 60.0
 
     sessions = [
-        {"started": True, "commits": 3, "transcripts": 3, "timeouts": 0},
-        {"started": True, "commits": 2, "transcripts": 1, "timeouts": 1},
-        {"started": False, "commits": 0, "transcripts": 0, "timeouts": 0},
+        {"started": True, "commits": 3, "transcripts": 3, "count": 3, "timeouts": 0, "ws_reconnects": 0, "error": None},
+        {"started": True, "commits": 2, "transcripts": 1, "count": 1, "timeouts": 1, "ws_reconnects": 1, "error": "timeout"},
+        {"started": False, "commits": 0, "transcripts": 0, "count": 0, "timeouts": 0, "ws_reconnects": 0, "error": "limit"},
     ]
     rel = voice_latency.reliability_summary(sessions, complete_count=3, failure_counts={"transcription_unavailable (429)": 1})
     assert rel["session_starts"] == {"successful": 2, "attempted": 3, "rate": 0.667}
     assert rel["transcriptions"] == {"successful": 4, "attempted": 5, "rate": 0.8}
+    assert rel["turns"] == {"successful": 4, "attempted": 5, "rate": 0.8}
     assert rel["first_audio"] == {"successful": 3, "attempted": 5, "rate": 0.6}
+    assert rel["ws_reconnects"] == {"count": 1, "successful": 0, "rate": 0.0}
     assert rel["mid_call_timeouts"] == 1
     assert rel["provider_failures_by_status"] == {"transcription_unavailable (429)": 1}

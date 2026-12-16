@@ -38,7 +38,7 @@ INIT_SCRIPT = """(() => {
 })();"""
 
 
-def wait_turn(page, done_turns, turn, timeout_s=50):
+def wait_turn(page, done_turns, turn, timeout_s=90):
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         state = page.locator("#voice-state").text_content() or ""
@@ -65,10 +65,11 @@ def run_call(browser, base, customer, clip_b64, turns_in_call, pause_s):
     context.add_init_script(INIT_SCRIPT)
     page = context.new_page()
     errors, done_turns, sid = [], set(), None
-    counts = {"started": False, "commits": 0, "transcripts": 0, "timeouts": 0}
+    counts = {"started": False, "commits": 0, "transcripts": 0, "timeouts": 0, "ws_connects": 0}
     page.on("pageerror", lambda err: errors.append(str(err)))
 
     def on_ws(ws):
+        counts["ws_connects"] += 1
         ws.on("framesent", lambda p: isinstance(p, str) and json.loads(p).get("type") == "commit"
               and counts.__setitem__("commits", counts["commits"] + 1))
 
@@ -105,12 +106,17 @@ def run_call(browser, base, customer, clip_b64, turns_in_call, pause_s):
         page.wait_for_timeout(400)
         assert not errors, errors
         events = fetch_events(page, base, sid)
-        return sid, collect_runs(events), counts, [failure_label(e["detail"]) for e in events if e["kind"] == "provider_failure"], None
+        counts["ws_reconnects"] = max(0, counts.pop("ws_connects") - 1)
+        failures = [failure_label(e["detail"]) for e in events
+                    if e["kind"] == "provider_failure" or (e["kind"] == "reply" and (e.get("detail") or {}).get("failure"))]
+        return sid, collect_runs(events), counts, failures, None
     except Exception as exc:
+        counts["ws_reconnects"] = max(0, counts.pop("ws_connects") - 1)
         if isinstance(exc, TimeoutError) or "Timed out on turn" in str(exc):
             counts["timeouts"] += 1
         events = fetch_events(page, base, sid) if sid else []
-        failures = [failure_label(e["detail"]) for e in events if e["kind"] == "provider_failure"]
+        failures = [failure_label(e["detail"]) for e in events
+                    if e["kind"] == "provider_failure" or (e["kind"] == "reply" and (e.get("detail") or {}).get("failure"))]
         if not counts["started"] and not failures:
             msg = str(exc).lower()
             failures.append("call_limit" if "limit" in msg else "page_load_timeout" if "timeout" in msg else "voice_setup_failed")
@@ -141,7 +147,7 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=args.chromium, headless=not args.headed,
                                      args=["--autoplay-policy=no-user-gesture-required"])
-        while sum(1 for r in all_runs if is_complete(r)) < args.runs and failures < 20:
+        while sum(1 for r in all_runs if is_complete(r)) < args.runs and failures < 50:
             started = time.monotonic()
             customer, clip = CLIPS[call_index % len(CLIPS)]
             batch = min(args.per_call, max(1, args.runs - sum(1 for r in all_runs if is_complete(r))))

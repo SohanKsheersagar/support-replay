@@ -65,12 +65,17 @@ def reliability_summary(sessions, complete_count, failure_counts):
     ok_starts = sum(1 for s in sessions if s["started"])
     commits = sum(s["commits"] for s in sessions)
     transcripts = sum(s["transcripts"] for s in sessions)
+    turns_ok = sum(s["count"] for s in sessions)
     timeouts = sum(s["timeouts"] for s in sessions)
+    reconnects = sum(s.get("ws_reconnects", 0) for s in sessions)
+    reconnect_ok = sum(s.get("ws_reconnects", 0) for s in sessions if s.get("ws_reconnects", 0) and s.get("error") is None)
     rate = lambda ok, total: round(ok / total, 3) if total else None
     return {
         "session_starts": {"successful": ok_starts, "attempted": attempted_starts, "rate": rate(ok_starts, attempted_starts)},
         "transcriptions": {"successful": transcripts, "attempted": commits, "rate": rate(transcripts, commits)},
+        "turns": {"successful": turns_ok, "attempted": commits, "rate": rate(turns_ok, commits)},
         "first_audio": {"successful": complete_count, "attempted": commits, "rate": rate(complete_count, commits)},
+        "ws_reconnects": {"count": reconnects, "successful": reconnect_ok, "rate": rate(reconnect_ok, reconnects)},
         "mid_call_timeouts": timeouts,
         "provider_failures_by_status": dict(sorted(failure_counts.items())),
     }
