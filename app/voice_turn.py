@@ -22,6 +22,10 @@ class FirstPhrase:
         self.task = None
         self.started = None
         self.reply_token_at = None
+        self.validator = None
+
+    def set_validator(self, validator):
+        self.validator = validator
 
     def prepare(self, text, *, complete):
         if not complete and self.reply_token_at is None:
@@ -32,9 +36,11 @@ class FirstPhrase:
     def start(self, text, complete):
         if self.closed or self.task is not None:
             return
-        phrases = speech.phrases(conversation.plain_reply(text))
-        first = next(phrases, None)
-        if not first or len(first) > 160 or (not complete and next(phrases, None) is None):
+        plain = conversation.plain_reply(text)
+        first = speech.complete_first(plain, complete=complete)
+        if not first or len(first) > 160:
+            return
+        if not complete and self.validator and not self.validator(plain):
             return
         self.phrase = first
         self.started = perf_counter()
@@ -83,6 +89,8 @@ async def run_reply(call, turn, order_id, text, committed, fault, preview):
                                                                 **preview_options),
                                               REASONING_TIMEOUT_SECONDS)
             timing["model_first_ms"] = proposal["model_first_ms"]
+            if proposal.get("model_first_ms") is not None:
+                timing["gemini_1_first_token_ms"] = round(proposal["model_first_ms"], 1)
             token_at = proposal.get("model_first_at")
             if token_at is not None:
                 timing["transcription_to_first_token_ms"] = round((token_at - started) * 1000, 1)
@@ -91,15 +99,21 @@ async def run_reply(call, turn, order_id, text, committed, fault, preview):
             provider_failure = providers.failure_reason(error)
         finally:
             timing["reasoning_ms"] = round((perf_counter() - started) * 1000, 1)
-    tool_start = perf_counter()
+    trace = {}
     if proposal:
-        outcome = await asyncio.to_thread(providers.execute, call.session, text, "voice", proposal, **preview_options)
+        execute_options = {**preview_options, "set_validator": preview.set_validator, "trace": trace} if preview else {"trace": trace}
+        outcome = await asyncio.to_thread(providers.execute, call.session, text, "voice", proposal, **execute_options)
     else:
         policy = playbooks.policy(call.session["skill_version"]) if call.fixture else None
         outcome = await asyncio.to_thread(turns.run, call.session["id"], text, "voice", order_id=order_id,
                                           fault=fault, playbook_policy=policy, provider_failure=provider_failure,
-                                          actor="guided" if call.fixture else "ai")
-    timing["tool_ms"] = round((perf_counter() - tool_start) * 1000, 1)
+                                          actor="guided" if call.fixture else "ai", trace=trace)
+    if "tool_started" in trace and "tool_finished" in trace:
+        timing["tool_execution_ms"] = round((trace["tool_finished"] - trace["tool_started"]) * 1000, 1)
+        if token_at is not None:
+            timing["gemini_1_token_to_tool_ms"] = round((trace["tool_started"] - token_at) * 1000, 1)
+    if "reply_first_ms" in trace:
+        timing["gemini_2_first_token_ms"] = round(trace["reply_first_ms"], 1)
     timing["tool_backed"] = bool(outcome["tools"])
     if turn != call.generation:
         return
@@ -108,10 +122,10 @@ async def run_reply(call, turn, order_id, text, committed, fault, preview):
                     handoff=bool(outcome.get("ticket")), review_order_id=outcome.get("review_order_id"),
                     condition_prompt=outcome.get("condition_prompt"),
                     spoken_text=speech.spoken_text(outcome["answer"]) if speech.uses_browser() and fault != "tts_unavailable" else None)
-    await speak(call, turn, outcome["answer"], timing, committed, fault, preview, token_at)
+    await speak(call, turn, outcome["answer"], timing, committed, fault, preview, token_at, trace.get("reply_first_at"))
 
 
-async def speak(call, turn, text, timing, committed, fault, preview=None, token_at=None):
+async def speak(call, turn, text, timing, committed, fault, preview=None, token_at=None, reply_token_at=None):
     recorded = False
     try:
         if speech.uses_browser() and fault != "tts_unavailable":
@@ -139,9 +153,11 @@ async def speak(call, turn, text, timing, committed, fault, preview=None, token_
                 timing["kokoro_first_chunk_ms"] = round((tts_finished - phrase_started) * 1000, 1)
                 if not call.fixture and token_at is not None:
                     timing["first_token_to_first_phrase_ms"] = round((phrase_started - token_at) * 1000, 1)
-                    if preview and preview.reply_token_at is not None:
-                        timing["reply_token_to_first_phrase_ms"] = round(
-                            (phrase_started - preview.reply_token_at) * 1000, 1)
+                    second_token = reply_token_at or (preview.reply_token_at if preview else None)
+                    if second_token is not None:
+                        elapsed = round((phrase_started - second_token) * 1000, 1)
+                        timing["reply_token_to_first_phrase_ms"] = elapsed
+                        timing["gemini_2_token_to_phrase_ms"] = elapsed
             await call.browser.send_bytes(struct.pack("<I", turn) + audio)
         recorded = True
         await asyncio.to_thread(record, call.session, "turn_timing", timing)

@@ -5,10 +5,11 @@ from contextlib import asynccontextmanager
 from threading import Event
 from time import perf_counter
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import cases, gemini, groq_voice, hosted, limits, providers, speech, store, transcription, voice_turn
+from app import cases, gemini, gemini_voice, groq_voice, hosted, limits, providers, speech, store, transcription, voice_turn
 from app.main import app
 
 
@@ -136,3 +137,87 @@ def test_failed_streaming_setup_uses_groq_and_browser_playback(tmp_path, monkeyp
             socket.send_json({"type": "end"})
             assert socket.receive_json()["type"] == "ended"
     assert attempts == [None, "groq"]
+
+
+def test_groq_429_falls_back_to_gemini_mid_session_and_skips_exhausted_quota(tmp_path, monkeypatch):
+    monkeypatch.setattr(limits, "_WINDOWS", OrderedDict())
+    monkeypatch.setattr(groq_voice, "_exhausted_until", 0.0)
+    monkeypatch.setenv("GROQ_API_KEY", "test-groq")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini")
+    monkeypatch.setenv("SUPPORT_REPLAY_CHAT_PROVIDER", "groq")
+    monkeypatch.setenv("SUPPORT_REPLAY_TRANSCRIPTION_PROVIDER", "groq")
+    monkeypatch.delenv("SUPPORT_REPLAY_TRANSCRIPTION_MODEL", raising=False)
+    monkeypatch.setenv("SUPPORT_REPLAY_TTS", "browser")
+    monkeypatch.setattr(store, "DB_PATH", tmp_path / "groq-fallback.db")
+    store.initialize()
+    groq_calls, gemini_calls = [], []
+
+    async def groq_transcribe(_pcm):
+        groq_calls.append(True)
+        request = httpx.Request("POST", groq_voice.URL)
+        response = httpx.Response(429, headers={"retry-after": "120"}, request=request)
+        raise httpx.HTTPStatusError("rate limited", request=request, response=response)
+
+    async def gemini_transcribe(_pcm):
+        assert hosted.speech_model("gemini") == "gemini-transcribe-live-1"
+        gemini_calls.append(True)
+        return "Hello there"
+
+    @asynccontextmanager
+    async def gemini_connect():
+        import asyncio
+        committed = asyncio.Event()
+
+        class Socket:
+            async def send(self, raw):
+                if "activityEnd" in raw:
+                    committed.set()
+
+            async def __aiter__(self):
+                yield '{"setupComplete": {}}'
+                await committed.wait()
+                yield '{"serverContent": {"inputTranscription": {"text": "Second call"}}}'
+                await asyncio.sleep(5)
+
+        yield gemini_voice.Stream(Socket())
+
+    monkeypatch.setattr(groq_voice, "transcribe", groq_transcribe)
+    monkeypatch.setattr(gemini_voice, "transcribe", gemini_transcribe)
+    monkeypatch.setattr(gemini_voice, "connect", gemini_connect)
+    monkeypatch.setattr(providers, "decide", lambda *_: {
+        "action": "conversation", "order_id": None, "answer": "Hello!", "model_first_ms": 3,
+    })
+    with TestClient(app) as browser:
+        sid = browser.post("/api/sessions", json={"customer_id": "priya"}).json()["session_id"]
+        with browser.websocket_connect(f"/ws/voice/{sid}") as socket:
+            assert socket.receive_json()["mode"] == "groq transcription · browser voice"
+            for _ in range(2):
+                socket.send_json({"type": "start"})
+                assert socket.receive_json()["type"] == "listening"
+                for _ in range(8):
+                    socket.send_bytes(b"\1\0" * 480)
+                socket.send_json({"type": "commit"})
+                assert socket.receive_json()["type"] == "transcribing"
+                assert socket.receive_json()["text"] == "Hello there"
+                assert socket.receive_json()["spoken_text"] == "Hello!"
+                assert socket.receive_json()["type"] == "reply_done"
+            socket.send_json({"type": "end"})
+            assert socket.receive_json()["type"] == "ended"
+        assert len(groq_calls) == 1 and len(gemini_calls) == 2
+
+        sid2 = browser.post("/api/sessions", json={"customer_id": "priya"}).json()["session_id"]
+        with browser.websocket_connect(f"/ws/voice/{sid2}") as socket:
+            assert socket.receive_json()["mode"] == "gemini transcription · browser voice"
+            socket.send_json({"type": "start"})
+            assert socket.receive_json()["type"] == "listening"
+            socket.send_json({"type": "commit"})
+            assert socket.receive_json()["type"] == "transcribing"
+            assert socket.receive_json()["text"] == "Second call"
+            socket.send_json({"type": "end"})
+            assert socket.receive_json()["type"] == "ended"
+        assert len(groq_calls) == 1
+
+    ev1 = [e["detail"] for e in cases.evidence(cases.identity(sid)) if e["kind"] == "provider_failure"]
+    ev2 = [e["detail"] for e in cases.evidence(cases.identity(sid2)) if e["kind"] == "provider_failure"]
+    assert ev1[0]["failure"] == "transcription_fallback" and ev1[0]["status"] == 429 and ev1[0]["fallback"] == "gemini"
+    assert ev2[0]["failure"] == "transcription_fallback" and ev2[0]["status"] == 429 and ev2[0]["fallback"] == "gemini"

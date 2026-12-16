@@ -13,6 +13,8 @@ _pipeline = None
 MONTHS = {short: full for short, full in zip(month_abbr[1:], month_name[1:]) if short != full}
 MONTHS["Sept"] = "September"
 ABBREVIATED_DATE = re.compile(rf"\b({'|'.join(MONTHS)})\.?(?=\s+\d{{1,2}}(?:st|nd|rd|th)?\b)")
+TRAILING_MONTH = re.compile(rf"\b(?:{'|'.join(MONTHS)})\.?\s*$")
+TRAILING_ABBR = re.compile(r"\b(?:[ap]\.m|mr|mrs|ms|dr|st|vs|etc)\.$", re.I)
 
 
 def uses_browser():
@@ -30,6 +32,21 @@ def phrases(text):
         words = sentence.split()
         for index in range(0, len(words), WORDS_PER_PHRASE):
             yield " ".join(words[index:index + WORDS_PER_PHRASE])
+
+
+def complete_first(text, *, complete):
+    items = list(phrases(text))
+    if not items:
+        return None
+    first = items[0]
+    if complete or len(items) > 1:
+        return first
+    stripped = text.rstrip()
+    if stripped.endswith(("!", "?")) or (stripped.endswith(".") and not TRAILING_ABBR.search(stripped)):
+        return first
+    if len(first.split()) == WORDS_PER_PHRASE and text[-1:].isspace() and not TRAILING_MONTH.search(text):
+        return first
+    return None
 
 
 def render(phrase):

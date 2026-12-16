@@ -5,14 +5,45 @@ import io
 import json
 import os
 import wave
+from time import monotonic
 
 import httpx
 
-from app import hosted
+from app import gemini_voice, hosted
 
 URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 RATE = 24000
 MAX_TURN_BYTES = RATE * 2 * 15
+_exhausted_until = 0.0
+
+
+def quota_exhausted():
+    return monotonic() < _exhausted_until
+
+
+def error_info(error):
+    status = getattr(getattr(error, "response", None), "status_code", None)
+    if isinstance(status, int):
+        return status, f"provider HTTP {status}"
+    return None, type(error).__name__
+
+
+def eligible_fallback(error):
+    status, _ = error_info(error)
+    return (isinstance(error, (httpx.TimeoutException, httpx.TransportError))
+            or (isinstance(status, int) and (status in {408, 429} or status >= 500)))
+
+
+def mark_exhausted(error):
+    global _exhausted_until
+    response = getattr(error, "response", None)
+    if getattr(response, "status_code", None) != 429:
+        return
+    try:
+        delay = float(response.headers.get("retry-after", "60"))
+    except ValueError:
+        delay = 60.0
+    _exhausted_until = max(_exhausted_until, monotonic() + max(15.0, min(delay, 900.0)))
 
 
 def wav(pcm):
@@ -46,6 +77,7 @@ class Stream:
         self.buffer = None
         self.turn = 0
         self.pending = asyncio.Queue(maxsize=2)
+        self.fallback = False
 
     async def start(self):
         if self.buffer is not None:
@@ -70,10 +102,47 @@ class Stream:
         while True:
             item_id, pcm = await self.pending.get()
             yield json.dumps({"type": "input_audio_buffer.committed", "item_id": item_id})
-            try:
-                text = await transcribe(pcm) if len(pcm) >= RATE // 5 else ""
-            except (httpx.HTTPError, ValueError, KeyError):
-                yield json.dumps({"type": "conversation.item.input_audio_transcription.failed", "item_id": item_id})
-                return
+            if len(pcm) < RATE // 5:
+                text = ""
+            elif self.fallback or quota_exhausted():
+                if not os.getenv("GEMINI_API_KEY"):
+                    yield json.dumps({"type": "conversation.item.input_audio_transcription.failed",
+                                      "item_id": item_id, "provider": "groq", "status": 429,
+                                      "cause": "groq quota cooldown"})
+                    return
+                if not self.fallback:
+                    self.fallback = True
+                    yield json.dumps({"type": "transcription.fallback", "provider": "groq",
+                                      "fallback": "gemini", "status": 429, "cause": "groq quota cooldown"})
+                try:
+                    text = await gemini_voice.transcribe(pcm)
+                except Exception as error:
+                    status, cause = error_info(error)
+                    yield json.dumps({"type": "conversation.item.input_audio_transcription.failed",
+                                      "item_id": item_id, "provider": "gemini", "status": status, "cause": cause})
+                    return
+            else:
+                try:
+                    text = await transcribe(pcm)
+                except Exception as error:
+                    status, cause = error_info(error)
+                    if status == 429:
+                        mark_exhausted(error)
+                    if eligible_fallback(error) and os.getenv("GEMINI_API_KEY"):
+                        yield json.dumps({"type": "transcription.fallback", "provider": "groq",
+                                          "fallback": "gemini", "status": status, "cause": cause})
+                        self.fallback = True
+                        try:
+                            text = await gemini_voice.transcribe(pcm)
+                        except Exception as fallback_error:
+                            fb_status, fb_cause = error_info(fallback_error)
+                            yield json.dumps({"type": "conversation.item.input_audio_transcription.failed",
+                                              "item_id": item_id, "provider": "groq", "status": status,
+                                              "cause": f"{cause}; fallback failed ({fb_cause})"})
+                            return
+                    else:
+                        yield json.dumps({"type": "conversation.item.input_audio_transcription.failed",
+                                          "item_id": item_id, "provider": "groq", "status": status, "cause": cause})
+                        return
             yield json.dumps({"type": "conversation.item.input_audio_transcription.completed",
                               "item_id": item_id, "transcript": text})

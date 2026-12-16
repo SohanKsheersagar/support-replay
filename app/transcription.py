@@ -48,10 +48,16 @@ async def connect(provider=None):
 async def ready_session():
     primary = hosted.speech_provider()
     choices = [primary]
-    if primary != "groq" and os.getenv("GROQ_API_KEY"):
+    if primary == "groq" and os.getenv("GEMINI_API_KEY"):
+        choices.append("gemini")
+    elif primary != "groq" and os.getenv("GROQ_API_KEY"):
         choices.append("groq")
+    fallback_detail = None
     async with AsyncExitStack() as active:
         for provider in choices:
+            if provider == "groq" and groq_voice.quota_exhausted():
+                fallback_detail = {"provider": "groq", "status": 429, "cause": "groq quota cooldown"}
+                continue
             try:
                 async with AsyncExitStack() as attempt, asyncio.timeout(8):
                     upstream = await attempt.enter_async_context(connect() if provider == primary else connect(provider))
@@ -67,12 +73,14 @@ async def ready_session():
                     active.push_async_callback(attempt.pop_all().aclose)
             except Exception as error:
                 status = getattr(getattr(error, "response", None), "status_code", None)
+                fallback_detail = {"provider": provider, "status": status if isinstance(status, int) else None,
+                                   "cause": type(error).__name__}
                 logger.warning("Voice setup failed for %s (%s%s)", provider, type(error).__name__,
                                f", HTTP {status}" if isinstance(status, int) else "")
                 continue
             if provider != primary:
                 logger.info("Voice setup switched from %s to %s", primary, provider)
-            yield upstream, events, provider
+            yield upstream, events, provider, (fallback_detail if provider != primary else None)
             return
     raise ConnectionError("Transcription setup failed")
 

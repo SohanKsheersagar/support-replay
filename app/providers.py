@@ -88,13 +88,27 @@ def openai_reply(instructions, context, tools):
     return gemini.Reply("".join(text), selected, first_event_ms)
 
 
-def support_reply(dialogue, question, result, action, *, preview=None):
+def valid_reply(wording, *, known_numbers, reference=None, refund=False, partial=False):
+    if (not 0 < len(wording) <= 550 or re.search(r"[{}<>]", wording)
+            or set(re.findall(r"\d+", wording)) - known_numbers
+            or (not refund and REFUND_CONFIRMATION.search(wording))):
+        return False
+    if partial:
+        return True
+    return (not reference or reference in wording) and (not refund or bool(re.search(r"\b(?:demo|simulated)\b", wording, re.I)))
+
+
+def support_reply(dialogue, question, result, action, *, preview=None, set_validator=None, trace=None):
     facts = result.get("carrier_facts", {}).get("facts", {})
     fallback = result["answer"]
     choices = dialogue["order_choices"] if result.get("pending_order_action") and not result.get("orders") else []
     refund = result.get("refund")
     reference = ((result.get("ticket") or refund or {}).get("id")
                  or (result.get("replacement") or {}).get("reference"))
+    evidence = " ".join([fallback, *facts.values(), *(choice["id"] for choice in choices)])
+    known_numbers = set(re.findall(r"\d+", evidence))
+    if set_validator:
+        set_validator(lambda text: valid_reply(text, known_numbers=known_numbers, refund=bool(refund), partial=True))
     context = {"earlier_summary": dialogue["earlier_summary"], "recent_conversation": dialogue["recent_conversation"],
                "caller": question, "request": action, "verified_result": fallback, "verified_delivery_facts": facts,
                "outcome": result["outcome"], "reference": reference, "order_choices": choices}
@@ -103,25 +117,21 @@ def support_reply(dialogue, question, result, action, *, preview=None):
         reply = model_reply(SUPPORT_REPLY, context, 400, preview=preview)
     except Exception:
         return fallback
+    if trace is not None and reply.first_ms is not None:
+        trace.update(reply_first_ms=reply.first_ms, reply_first_at=reply.first_at)
     wording = conversation.plain_reply(reply.text)
-    evidence = " ".join([fallback, *facts.values(), *(choice["id"] for choice in choices)])
-    known_numbers = set(re.findall(r"\d+", evidence))
-    if (reply.call is not None or not 0 < len(wording) <= 550 or re.search(r"[{}<>]", wording)
-            or set(re.findall(r"\d+", wording)) - known_numbers
-            or (reference and reference not in wording)
-            or (refund and not re.search(r"\b(?:demo|simulated)\b", wording, re.I))
-            or (not refund and REFUND_CONFIRMATION.search(wording))):
+    if reply.call is not None or not valid_reply(wording, known_numbers=known_numbers, reference=reference, refund=bool(refund)):
         return fallback
     return wording
 
 
 def execute(session, text, channel, proposal, fault=None, timestamp=None, version=None, draft_text=None,
-            *, conversational=True, preview=None):
+            *, conversational=True, preview=None, set_validator=None, trace=None):
     action = proposal["action"]
     exact_timestamp = channel == "voice" and action == "carrier_update_time" and proposal["order_id"] is not None
     compose = None
     if conversational and not exact_timestamp and "dialogue" in proposal:
-        compose = partial(support_reply, proposal["dialogue"], preview=preview)
+        compose = partial(support_reply, proposal["dialogue"], preview=preview, set_validator=set_validator, trace=trace)
     # The intentionally faulty baseline is available through explicit reviewer playback.
     active = version or session["skill_version"]
     policy = playbooks.policy(active, draft_text) if version or active != playbooks.BASELINE else None
@@ -130,7 +140,7 @@ def execute(session, text, channel, proposal, fault=None, timestamp=None, versio
                      playbook_policy=policy,
                      interpret=False, conversational_reply=proposal.get("answer"),
                      destination=proposal.get("destination"), condition=proposal.get("condition"),
-                     topic=proposal.get("topic", "overview"), compose_reply=compose, on_answer=preview)
+                     topic=proposal.get("topic", "overview"), compose_reply=compose, on_answer=preview, trace=trace)
 
 
 def rate_limit_delay(error, attempt=0):

@@ -1,5 +1,7 @@
 """Shared guided, chat, voice and replay turn handler."""
 
+from time import perf_counter
+
 from app import cases, commerce, intent, store, store_policy, support
 
 FAULTS = ("carrier_timeout", "ticket_write", "ticket_response_lost", "reasoning_unavailable")
@@ -16,7 +18,8 @@ DIRECT_ANSWERS = {
 def run(session_id, text, channel, *, action=None, order_id=None, fault=None, timestamp=None,
         actor="guided", playbook_policy=None, interpret=True, provider_failure=None,
         conversational_reply=None, destination=None, condition=None, topic="overview", compose_reply=None,
-        on_answer=None):
+        on_answer=None, trace=None):
+    tool_started = perf_counter()
     session = cases.identity(session_id)
     timestamp = timestamp or cases.now()
     last_reply = cases.last_reply(session_id) if action in {None, "repeat", "refund_destination", "list_orders", "tracking"} else {}
@@ -134,6 +137,9 @@ def run(session_id, text, channel, *, action=None, order_id=None, fault=None, ti
             result["answer"] += " There’s nothing to return for a missing parcel. The team can review your refund request on this case."
     if action in RETURN_ACTIONS | {"policy", "order_details"} or refund_for_missing:
         result.update(policy_id=store_policy.HANDBOOK["id"], recap=result["answer"])
+    tool_finished = perf_counter()
+    if trace is not None:
+        trace.update(tool_started=tool_started, tool_finished=tool_finished)
     if compose_reply and not result.get("policy_id") and action not in {"conversation", "order_help_unverified"} and fault != "reasoning_unavailable":
         result["answer"] = compose_reply(text, result, action)
     result.update(case_id=case_id, channel=channel, issue=issue, actor=actor)

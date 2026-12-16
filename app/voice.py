@@ -117,8 +117,14 @@ class Call:
                 await self.send("partial", turn=self.generation, text=event.get("delta", ""))
             elif kind.endswith(".completed") and item_id in self.items:
                 await self.submit(event.get("transcript", ""), self.items.pop(item_id))
+            elif kind == "transcription.fallback":
+                detail = {"failure": "transcription_fallback", "provider": event.get("provider"),
+                          "fallback": event.get("fallback"), "status": event.get("status"), "cause": event.get("cause")}
+                await asyncio.to_thread(record, self.session, "provider_failure", detail)
             elif kind == "error" or kind.endswith(".failed"):
-                await asyncio.to_thread(record, self.session, "provider_failure", {"failure": "transcription_unavailable"})
+                detail = {k: event[k] for k in ("provider", "status", "cause") if event.get(k) is not None}
+                await asyncio.to_thread(record, self.session, "provider_failure",
+                                        {"failure": "transcription_unavailable", **detail})
                 await self.send("unavailable", reason="Transcription is unavailable. Continue this session in chat.")
                 return
         await self.send("unavailable", reason="The transcription connection closed. Retry or continue in chat.")
@@ -136,7 +142,10 @@ class Call:
         self.worker = asyncio.create_task(answer(self, turn, order_id, text, started, fault))
 
     async def live(self):
-        async with transcription.ready_session() as (upstream, events, provider):
+        async with transcription.ready_session() as (upstream, events, provider, fallback):
+            if fallback:
+                await asyncio.to_thread(record, self.session, "provider_failure",
+                                        {"failure": "transcription_fallback", "fallback": provider, **fallback})
             playback = "browser voice" if speech.uses_browser() else "Kokoro"
             await self.send("ready", mode=f"{provider} transcription · {playback}")
             tasks = [asyncio.create_task(self.read_browser(upstream)), asyncio.create_task(self.read_provider(events))]

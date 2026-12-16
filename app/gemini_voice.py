@@ -86,9 +86,25 @@ async def connect():
     query = urlencode({"key": os.environ["GEMINI_API_KEY"]})
     async with websocket_connect(f"{URL}?{query}", open_timeout=8, close_timeout=2, max_size=256_000) as socket:
         await socket.send(json.dumps({"setup": {
-            "model": f"models/{hosted.speech_model()}",
+            "model": f"models/{hosted.speech_model('gemini')}",
             "generationConfig": {"responseModalities": ["TEXT"]},
             "inputAudioTranscription": {"mode": "VERBATIM"},
             "realtimeInputConfig": {"automaticActivityDetection": {"disabled": True}},
         }}))
         yield Stream(socket)
+
+
+async def transcribe(pcm):
+    async with connect() as stream:
+        async for raw in stream:
+            event = json.loads(raw)
+            kind = event.get("type", "")
+            if kind == "session.updated":
+                await stream.start()
+                await stream.audio(pcm)
+                await stream.commit()
+            elif kind.endswith(".completed"):
+                return event.get("transcript", "").strip()
+            elif kind == "error":
+                raise ConnectionError("Gemini transcription error")
+    raise ConnectionError("Gemini transcription stopped")

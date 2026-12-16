@@ -228,3 +228,15 @@ def test_rate_limit_and_benchmark_backoff_apply_exponential_jitter(monkeypatch):
     assert voice_latency.backoff_delay("Transcription is unavailable", 10) == 900.0
     monkeypatch.setattr(voice_latency.random, "uniform", lambda low, high: low)
     assert voice_latency.backoff_delay("Transcription is unavailable", 2) == 60.0
+
+    sessions = [
+        {"started": True, "commits": 3, "transcripts": 3, "timeouts": 0},
+        {"started": True, "commits": 2, "transcripts": 1, "timeouts": 1},
+        {"started": False, "commits": 0, "transcripts": 0, "timeouts": 0},
+    ]
+    rel = voice_latency.reliability_summary(sessions, complete_count=3, failure_counts={"transcription_unavailable (429)": 1})
+    assert rel["session_starts"] == {"successful": 2, "attempted": 3, "rate": 0.667}
+    assert rel["transcriptions"] == {"successful": 4, "attempted": 5, "rate": 0.8}
+    assert rel["first_audio"] == {"successful": 3, "attempted": 5, "rate": 0.6}
+    assert rel["mid_call_timeouts"] == 1
+    assert rel["provider_failures_by_status"] == {"transcription_unavailable (429)": 1}
