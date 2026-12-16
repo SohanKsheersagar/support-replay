@@ -197,12 +197,34 @@ def test_replay_retries_a_transient_rate_limit_before_executing_tools(tmp_path, 
     def decide(*_args, interactive):
         assert not interactive
         requests.append(True)
-        if len(requests) == 1:
+        if len(requests) <= 2:
             limited.raise_for_status()
         return {"action": "tracking", "order_id": "10421"}
 
     monkeypatch.setattr(providers, "decide", decide)
     monkeypatch.setattr(providers, "sleep", delays.append)
+    monkeypatch.setattr(providers, "uniform", lambda low, high: high)
     result = providers.live_turn(cases.identity(sid), "Track running shoes", "chat", retry_rate_limit=True)
-    assert delays == [4] and len(requests) == 2
+    assert len(requests) == 3 and len(delays) == 2
+    assert 3.5 <= delays[0] < delays[1] <= 10.0
     assert result["outcome"] == "resolved" and len(store.history(sid)) == 1
+
+
+def test_rate_limit_and_benchmark_backoff_apply_exponential_jitter(monkeypatch):
+    from scripts import voice_latency
+
+    request = httpx.Request("POST", "https://example.test")
+    limited = httpx.HTTPStatusError("rate limited", request=request, response=httpx.Response(429, headers={}, request=request))
+    monkeypatch.setattr(providers, "uniform", lambda low, high: low)
+    low_0 = providers.rate_limit_delay(limited, attempt=0)
+    low_1 = providers.rate_limit_delay(limited, attempt=1)
+    monkeypatch.setattr(providers, "uniform", lambda low, high: high)
+    high_1 = providers.rate_limit_delay(limited, attempt=1)
+    assert low_0 == 10.0 and low_1 == 15.0 and high_1 > low_1
+
+    monkeypatch.setattr(voice_latency.random, "uniform", lambda low, high: high)
+    assert voice_latency.backoff_delay("Transcription is unavailable", 1) == 60.0
+    assert voice_latency.backoff_delay("Transcription is unavailable", 2) == 120.0
+    assert voice_latency.backoff_delay("Transcription is unavailable", 10) == 900.0
+    monkeypatch.setattr(voice_latency.random, "uniform", lambda low, high: low)
+    assert voice_latency.backoff_delay("Transcription is unavailable", 2) == 60.0

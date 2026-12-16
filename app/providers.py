@@ -4,6 +4,7 @@ import json
 import os
 import re
 from functools import partial
+from random import uniform
 from time import monotonic, perf_counter, sleep
 
 import httpx
@@ -132,7 +133,7 @@ def execute(session, text, channel, proposal, fault=None, timestamp=None, versio
                      topic=proposal.get("topic", "overview"), compose_reply=compose, on_answer=preview)
 
 
-def rate_limit_delay(error):
+def rate_limit_delay(error, attempt=0):
     response = getattr(error, "response", None)
     if getattr(response, "status_code", None) != 429:
         return None
@@ -143,7 +144,9 @@ def rate_limit_delay(error):
         retry = 0
     tokens = sum(float(value) * {"m": 60, "s": 1, "ms": 0.001}[unit] for value, unit in
                  re.findall(r"(\d+(?:\.\d+)?)(ms|m|s)", headers.get("x-ratelimit-reset-tokens", "")))
-    return max(1, retry, tokens, 20 if not (retry or tokens) else 0) + 0.5
+    base = max(1.0, retry, tokens, 10.0 if not (retry or tokens) else 0.0)
+    ceiling = min(60.0, base * (2 ** attempt))
+    return min(60.0, max(base, ceiling * 0.75) + uniform(0, min(5.0, ceiling * 0.25)))
 
 
 def replay_decide(session, text, order_id):
@@ -152,7 +155,7 @@ def replay_decide(session, text, order_id):
         try:
             return decide(session, text, order_id, interactive=False)
         except Exception as exc:
-            delay = rate_limit_delay(exc)
+            delay = rate_limit_delay(exc, attempt)
             if attempt == 2 or delay is None or monotonic() + delay > deadline:
                 raise
             sleep(delay)

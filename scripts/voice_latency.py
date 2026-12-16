@@ -4,6 +4,7 @@ import argparse
 import base64
 import json
 import math
+import random
 import time
 from pathlib import Path
 
@@ -120,10 +121,17 @@ def run_call(browser, base, customer, clip_b64, turns_in_call, pause_s):
         assert not errors, errors
         return sid, collect_runs(fetch_events(page, base, sid)), None
     except Exception as exc:
-        partial = collect_runs(fetch_events(page, base, sid)) if sid and done_turns else []
-        return sid, partial, str(exc)
+        return sid, (collect_runs(fetch_events(page, base, sid)) if sid and done_turns else []), str(exc)
     finally:
         context.close()
+
+
+def backoff_delay(err, consecutive_failures):
+    msg = err.lower()
+    base, cap = ((60.0, 900.0) if "transcription" in msg else
+                 (60.0, 600.0) if "limit" in msg else (10.0, 180.0))
+    ceiling = min(cap, base * (2 ** max(0, consecutive_failures - 1)))
+    return ceiling * 0.5 + random.uniform(0, ceiling * 0.5)
 
 
 def summarize(all_runs):
@@ -137,13 +145,12 @@ def summarize(all_runs):
         ("First audio chunk -> browser playback", lambda r: r.get("browser", {}).get("chunk_to_playback")),
         ("Overall speech-end -> first audible response", lambda r: r.get("browser", {}).get("first_audible")),
     ]
-    return [{
-        "stage": label, "n": len(vals), "min_ms": round(min(vals), 1),
-        "p50_ms": round(percentile(vals, 50), 1), "p95_ms": round(percentile(vals, 95), 1), "max_ms": round(max(vals), 1),
-    } for label, getter in metrics if (vals := [v for r in all_runs if (v := getter(r)) is not None])]
+    return [{"stage": label, "n": len(vals), "min_ms": round(min(vals), 1), "p50_ms": round(percentile(vals, 50), 1),
+             "p95_ms": round(percentile(vals, 95), 1), "max_ms": round(max(vals), 1)}
+            for label, getter in metrics if (vals := [v for r in all_runs if (v := getter(r)) is not None])]
 
 
-def main():
+def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default="https://support-replay.vercel.app")
     parser.add_argument("--runs", type=int, default=36)
@@ -153,12 +160,16 @@ def main():
     parser.add_argument("--chromium", default="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
     parser.add_argument("--headed", action="store_true")
     parser.add_argument("--out", default="")
-    args = parser.parse_args()
+    return parser.parse_args()
+
+
+def main():
+    args = parse_args()
 
     audio_dir = Path(__file__).resolve().parents[1] / "fixtures" / "audio"
     encoded = {name: base64.b64encode((audio_dir / name).read_bytes()).decode() for _, name in CLIPS}
     all_runs, sessions, started_at = [], [], time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    call_index = failures = 0
+    call_index = failures = streak = 0
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=args.chromium, headless=not args.headed,
                                      args=["--autoplay-policy=no-user-gesture-required"])
@@ -175,8 +186,10 @@ def main():
                                  "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
             if err:
                 failures += 1
+                streak += 1
                 print(f"[{time.strftime('%H:%M:%S')}] Call {call_index + 1} failed ({failures}): {err}", flush=True)
             else:
+                streak = 0
                 print(f"[{time.strftime('%H:%M:%S')}] Call {call_index + 1} ({customer}/{clip}): "
                       f"{sum(1 for r in runs if is_complete(r))}/{len(runs)} complete (total {len(complete_runs)}/{args.runs})", flush=True)
             if args.out:
@@ -188,7 +201,7 @@ def main():
             call_index += 1
             if len(complete_runs) < args.runs:
                 if err:
-                    time.sleep(180 if "limit" in err.lower() else 120 if "transcription" in err.lower() else 30)
+                    time.sleep(backoff_delay(err, streak))
                 elif args.interval > 0 and (remaining := args.interval - (time.monotonic() - started)) > 0:
                     time.sleep(remaining)
         browser.close()
