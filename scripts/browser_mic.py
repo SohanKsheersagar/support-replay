@@ -1,6 +1,7 @@
 """Exercise microphone permission, genuine PCM capture, and partial transcript display."""
 
 import argparse
+import re
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -15,11 +16,10 @@ def main():
     parser.add_argument("--turn-based", action="store_true", help="Check a real Groq turn without expecting partial captions")
     args = parser.parse_args()
     fixture = Path(__file__).resolve().parents[1] / "fixtures" / "audio" / "spoken-id.wav"
-    capture_file = f"{fixture}%noloop" if args.turn_based else str(fixture)
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=args.chromium, args=[
             "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
-            f"--use-file-for-fake-audio-capture={capture_file}", "--autoplay-policy=no-user-gesture-required",
+            f"--use-file-for-fake-audio-capture={fixture}%noloop", "--autoplay-policy=no-user-gesture-required",
         ])
         allowed = browser.new_context()
         page = allowed.new_page()
@@ -32,7 +32,7 @@ def main():
         page.on("pageerror", lambda error: history.append(str(error)))
         visit_customer(page, args.base, "Priya Shah")
         page.get_by_role("button", name="Talk to support").click()
-        expect(page.locator("#messages")).to_contain_text("4–7 p.m.", timeout=20000)
+        expect(page.locator("#messages")).to_contain_text(re.compile(r"4(?:[–-]7| to 7) p\.m\."), timeout=20000)
         if not args.turn_based:
             expect(page.locator("#messages")).to_contain_text("Please track order one zero four two one.")
         page.wait_for_function("window.voiceStates.includes('Speaking')", timeout=15000)

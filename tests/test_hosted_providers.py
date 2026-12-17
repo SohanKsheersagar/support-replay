@@ -211,7 +211,7 @@ def test_replay_retries_a_transient_rate_limit_before_executing_tools(tmp_path, 
 
 
 def test_rate_limit_and_benchmark_backoff_apply_exponential_jitter(monkeypatch):
-    from scripts import voice_latency
+    from scripts import voice_latency_report
 
     request = httpx.Request("POST", "https://example.test")
     limited = httpx.HTTPStatusError("rate limited", request=request, response=httpx.Response(429, headers={}, request=request))
@@ -222,19 +222,19 @@ def test_rate_limit_and_benchmark_backoff_apply_exponential_jitter(monkeypatch):
     high_1 = providers.rate_limit_delay(limited, attempt=1)
     assert low_0 == 10.0 and low_1 == 15.0 and high_1 > low_1
 
-    monkeypatch.setattr(voice_latency.random, "uniform", lambda low, high: high)
-    assert voice_latency.backoff_delay("Transcription is unavailable", 1) == 60.0
-    assert voice_latency.backoff_delay("Transcription is unavailable", 2) == 120.0
-    assert voice_latency.backoff_delay("Transcription is unavailable", 10) == 900.0
-    monkeypatch.setattr(voice_latency.random, "uniform", lambda low, high: low)
-    assert voice_latency.backoff_delay("Transcription is unavailable", 2) == 60.0
+    monkeypatch.setattr(voice_latency_report.random, "uniform", lambda low, high: high)
+    assert voice_latency_report.backoff_delay("Transcription is unavailable", 1) == 60.0
+    assert voice_latency_report.backoff_delay("Transcription is unavailable", 2) == 120.0
+    assert voice_latency_report.backoff_delay("Transcription is unavailable", 10) == 900.0
+    monkeypatch.setattr(voice_latency_report.random, "uniform", lambda low, high: low)
+    assert voice_latency_report.backoff_delay("Transcription is unavailable", 2) == 60.0
 
     sessions = [
         {"started": True, "commits": 3, "transcripts": 3, "count": 3, "timeouts": 0, "ws_reconnects": 0, "error": None},
         {"started": True, "commits": 2, "transcripts": 1, "count": 1, "timeouts": 1, "ws_reconnects": 1, "error": "timeout"},
         {"started": False, "commits": 0, "transcripts": 0, "count": 0, "timeouts": 0, "ws_reconnects": 0, "error": "limit"},
     ]
-    rel = voice_latency.reliability_summary(sessions, complete_count=3, failure_counts={"transcription_unavailable (429)": 1})
+    rel = voice_latency_report.reliability_summary(sessions, complete_count=3, failure_counts={"transcription_unavailable (429)": 1})
     assert rel["session_starts"] == {"successful": 2, "attempted": 3, "rate": 0.667}
     assert rel["transcriptions"] == {"successful": 4, "attempted": 5, "rate": 0.8}
     assert rel["turns"] == {"successful": 4, "attempted": 5, "rate": 0.8}
