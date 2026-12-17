@@ -1,5 +1,6 @@
 """Request budgets for the local demo and its shared hosted deployment."""
 
+import os
 from collections import OrderedDict, deque
 from threading import Lock
 from time import monotonic
@@ -13,8 +14,15 @@ _LOCK = Lock()
 LIMIT_MESSAGE = "Demo request limit reached. Wait a minute and try again."
 
 
+def budget(name, default):
+    try:
+        return max(1, int(os.getenv(name) or default))
+    except ValueError:
+        return default
+
+
 def live_reasoning():
-    require("live_reasoning", "deployment", 120, seconds=3600)
+    require("live_reasoning", "deployment", budget("SUPPORT_REPLAY_REASONING_BUDGET", 240), seconds=3600)
 
 
 def require(scope, key, budget, seconds=60):

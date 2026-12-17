@@ -1,11 +1,14 @@
+from collections import OrderedDict
+from contextlib import asynccontextmanager
 import struct
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import cases, providers, speech, store
+from app import cases, limits, providers, speech, store, transcription, voice
 from app.main import app
 
 
@@ -144,3 +147,88 @@ def test_streamed_model_tool_request_is_validated_before_execution(browser, monk
     assert known["failure"] == "reasoning_unavailable" and not known["tools"]
     ambiguous = providers.live_turn(session, "Where is my order?", "voice")
     assert ambiguous["outcome"] == "unresolved" and not ambiguous["tools"]
+
+
+def test_reconnect_replaces_stale_workspace_call_without_evicting_new_socket(browser, monkeypatch):
+    blocked, release = threading.Event(), threading.Event()
+    monkeypatch.setattr(speech, "render", lambda _: (blocked.set(), release.wait(timeout=3), b"\0\0" * 480)[2])
+    voice.active_calls.clear()
+    sid = start(browser, "priya")
+    workspace = cases.identity(sid)["workspace_id"]
+    with browser.websocket_connect(f"/ws/voice/{sid}?fixture=1") as first:
+        assert first.receive_json()["type"] == "ready"
+        first_call = voice.active_calls[workspace]
+        say(first, "Track one zero four two one", order="10421")
+        assert blocked.wait(timeout=2)
+        with browser.websocket_connect(f"/ws/voice/{sid}?fixture=1") as second:
+            assert second.receive_json()["type"] == "ready"
+            second_call = voice.active_calls[workspace]
+            assert second_call is not first_call
+            with pytest.raises(Exception):
+                first.receive_json()
+            assert say(second, "Track one zero four two one", order="10421")["turn"] == 1
+            release.set()
+            for _ in range(50):
+                if first_call.worker.done():
+                    break
+                time.sleep(0.02)
+            assert first_call.worker.done() and voice.active_calls.get(workspace) is second_call
+            while (frame := second.receive()).get("bytes"):
+                pass
+            assert "reply_done" in frame["text"]
+            second.send_json({"type": "end"})
+            assert second.receive_json()["type"] == "ended"
+    assert workspace not in voice.active_calls
+
+
+def test_live_voice_reconnect_does_not_double_charge_budgets(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "DB_PATH", tmp_path / "voice-budget.db")
+    store.initialize()
+    monkeypatch.setattr(limits, "_WINDOWS", OrderedDict())
+    monkeypatch.setattr(speech, "warm", lambda: None)
+    voice.active_calls.clear()
+    voice._recent_sessions.clear()
+    monkeypatch.setenv("GEMINI_API_KEY", "fixture-gemini")
+    monkeypatch.setenv("SUPPORT_REPLAY_TRANSCRIPTION_PROVIDER", "gemini")
+    monkeypatch.setenv("SUPPORT_REPLAY_TTS", "browser")
+    monkeypatch.setattr(voice, "store", SimpleNamespace(database_url=lambda: "postgresql://fixture"))
+
+    charges = []
+    monkeypatch.setattr(limits, "require", lambda *args: charges.append(args))
+
+    @asynccontextmanager
+    async def ready():
+        class Upstream:
+            async def start(self): pass
+            async def audio(self, _pcm): pass
+            async def commit(self): pass
+            def __aiter__(self): return self
+            async def __anext__(self):
+                await __import__("asyncio").sleep(5)
+                raise StopAsyncIteration
+        upstream = Upstream()
+        yield upstream, upstream, "gemini", None
+
+    monkeypatch.setattr(transcription, "ready_session", ready)
+    with TestClient(app) as client:
+        sid1 = start(client, "priya")
+        with client.websocket_connect(f"/ws/voice/{sid1}") as first:
+            assert first.receive_json()["type"] == "ready"
+            with client.websocket_connect(f"/ws/voice/{sid1}") as reconnected:
+                assert reconnected.receive_json()["type"] == "ready"
+                with pytest.raises(Exception):
+                    first.receive_json()
+                reconnected.send_json({"type": "end"})
+                assert reconnected.receive_json()["type"] == "ended"
+        assert [c[0] for c in charges] == ["live_voice", "voice_calls"]
+        with client.websocket_connect(f"/ws/voice/{sid1}") as post_close_reconnect:
+            assert post_close_reconnect.receive_json()["type"] == "ready"
+            post_close_reconnect.send_json({"type": "end"})
+            assert post_close_reconnect.receive_json()["type"] == "ended"
+        assert [c[0] for c in charges] == ["live_voice", "voice_calls"]
+        sid2 = start(client, "priya")
+        with client.websocket_connect(f"/ws/voice/{sid2}") as second_session:
+            assert second_session.receive_json()["type"] == "ready"
+            second_session.send_json({"type": "end"})
+            assert second_session.receive_json()["type"] == "ended"
+        assert [c[0] for c in charges] == ["live_voice", "voice_calls", "live_voice", "voice_calls"]

@@ -50,14 +50,18 @@ def complete_first(text, *, complete):
 
 
 def render(phrase):
-    from kokoro import KPipeline
     import numpy as np
+    import torch
+    from kokoro import KPipeline
 
     global _pipeline
     with _lock:
         if _pipeline is None:
+            if threads := os.getenv("SUPPORT_REPLAY_KOKORO_THREADS"):
+                torch.set_num_threads(max(1, int(threads)))
             _pipeline = KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M")
-        samples = [audio.cpu().numpy() for _, _, audio in _pipeline(phrase, voice=VOICE)]
+        with torch.inference_mode():
+            samples = [audio.cpu().numpy() for _, _, audio in _pipeline(phrase, voice=VOICE)]
         if not samples:
             raise RuntimeError("No audio generated")
         return (np.concatenate(samples).clip(-1, 1) * 32767).astype("<i2").tobytes()

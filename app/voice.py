@@ -2,9 +2,9 @@
 
 import asyncio
 import json
-from collections import deque
+from collections import OrderedDict, deque
 from contextlib import suppress
-from time import perf_counter
+from time import monotonic, perf_counter
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 
@@ -13,7 +13,8 @@ from app.access import require_session
 from app.voice_turn import answer, measure, record
 
 router = APIRouter()
-active_workspaces = set()
+active_calls = {}
+_recent_sessions = OrderedDict()
 MAX_CALL_SECONDS = 180
 MAX_FRAME_BYTES = 4800
 
@@ -31,6 +32,16 @@ class Call:
         self.sent_bytes = 0
         self.turns = 0
         self.order_id = None
+        self._loop_tasks = ()
+        self.superseded = False
+
+    def supersede(self):
+        self.superseded = True
+        self.stop_deadline()
+        if self.worker:
+            self.worker.cancel()
+        for task in self._loop_tasks:
+            task.cancel()
 
     async def send(self, kind, **details):
         await self.browser.send_json({"type": kind, **details})
@@ -149,10 +160,12 @@ class Call:
             playback = "browser voice" if speech.uses_browser() else "Kokoro"
             await self.send("ready", mode=f"{provider} transcription · {playback}")
             tasks = [asyncio.create_task(self.read_browser(upstream)), asyncio.create_task(self.read_provider(events))]
+            self._loop_tasks = tasks
             try:
                 done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                 for task in done:
-                    task.result()
+                    if not (self.superseded and task.cancelled()):
+                        task.result()
             finally:
                 for task in tasks:
                     task.cancel()
@@ -174,21 +187,34 @@ async def voice(browser: WebSocket, session_id: str):
     await browser.accept()
     workspace = session["workspace_id"]
     live_ready = (providers.voice_enabled() and await asyncio.to_thread(playbooks.live_allowed, session))
-    if (not fixture and not live_ready) or workspace in active_workspaces or len(active_workspaces) >= 4:
+    previous = active_calls.get(workspace)
+    if (not fixture and not live_ready) or (previous is None and len(active_calls) >= 4):
         await browser.send_json({"type": "unavailable", "reason": "Voice is unavailable. Use chat or guided support."})
         await browser.close()
         return
-    if not fixture:
+    now = monotonic()
+    while _recent_sessions and next(iter(_recent_sessions.values())) <= now:
+        _recent_sessions.popitem(last=False)
+    if not fixture and session_id not in _recent_sessions:
         try:
             limits.require("live_voice", browser.client.host if browser.client else "unknown", 5)
             if store.database_url():
-                await asyncio.to_thread(limits.require, "voice_calls", "deployment", 30, 3600)
+                await asyncio.to_thread(limits.require, "voice_calls", "deployment",
+                                        limits.budget("SUPPORT_REPLAY_VOICE_CALL_BUDGET", 60), 3600)
         except (HTTPException, *store.DATABASE_ERRORS):
             await browser.send_json({"type": "unavailable", "reason": "Demo call limit reached. Continue in chat."})
             await browser.close()
             return
-    active_workspaces.add(workspace)
+        _recent_sessions[session_id] = now + MAX_CALL_SECONDS
+        if len(_recent_sessions) > 512:
+            _recent_sessions.popitem(last=False)
     call = Call(browser, session, fixture)
+    active_calls[workspace] = call
+    if previous is not None:
+        previous.supersede()
+        with suppress(RuntimeError, WebSocketDisconnect):
+            await previous.browser.close(code=1012)
+        await asyncio.sleep(0)
     try:
         async with asyncio.timeout(MAX_CALL_SECONDS):
             if fixture:
@@ -206,7 +232,8 @@ async def voice(browser: WebSocket, session_id: str):
         with suppress(RuntimeError, WebSocketDisconnect):
             await call.send("unavailable", reason="Voice disconnected. Continue in chat or retry the call.")
     finally:
-        active_workspaces.discard(workspace)
+        if active_calls.get(workspace) is call:
+            active_calls.pop(workspace, None)
         call.stop_deadline()
         if call.worker:
             call.worker.cancel()

@@ -8,7 +8,7 @@ from time import perf_counter
 import httpx
 
 ROOT = "https://generativelanguage.googleapis.com/v1beta/models"
-_client = httpx.Client(timeout=8, limits=httpx.Limits(keepalive_expiry=20))
+_client = httpx.Client(timeout=httpx.Timeout(8.0, connect=2.0), limits=httpx.Limits(keepalive_expiry=20))
 
 
 @dataclass
@@ -25,7 +25,7 @@ class IncompleteReply(ValueError):
         self.finish_reason = finish_reason
 
 
-def generate(model, instructions, messages, max_tokens, tools=(), *, preview=None):
+def generate(model, instructions, messages, max_tokens, tools=(), *, preview=None, timeout=None):
     headers = {"x-goog-api-key": os.environ["GEMINI_API_KEY"]}
     body = {
         "systemInstruction": {"parts": [{"text": instructions}]},
@@ -40,8 +40,9 @@ def generate(model, instructions, messages, max_tokens, tools=(), *, preview=Non
             for tool in tools
         ]}]
     started = perf_counter()
+    options = {"timeout": httpx.Timeout(timeout, connect=1.5)} if timeout is not None else {}
     with _client.stream("POST", f"{ROOT}/{model}:streamGenerateContent", params={"alt": "sse"},
-                        headers=headers, json=body) as response:
+                        headers=headers, json=body, **options) as response:
         response.raise_for_status()
         return read_stream(response.iter_lines(), started, preview=preview)
 

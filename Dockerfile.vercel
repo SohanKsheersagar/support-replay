@@ -14,4 +14,4 @@ USER demo
 RUN python -c 'from app import speech; speech.warm()'
 ENV HF_HUB_OFFLINE=1
 EXPOSE 3000
-CMD ["sh", "-c", ": \"${DATABASE_URL:?Connect a PostgreSQL database}\" && exec uvicorn app.main:app --host 0.0.0.0 --port \"${PORT:-3000}\""]
+CMD ["sh", "-c", ": \"${DATABASE_URL:?Connect a PostgreSQL database}\" && exec uvicorn app.main:app --host 0.0.0.0 --port \"${PORT:-3000}\" --ws-ping-interval 30 --ws-ping-timeout 30"]

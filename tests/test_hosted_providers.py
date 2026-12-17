@@ -8,7 +8,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import cases, chat_models, gemini, gemini_voice, hosted, playbooks, providers, speech, store
+from app import cases, chat_models, gemini, gemini_voice, hosted, limits, playbooks, providers, speech, store
 from app.main import app
 
 
@@ -242,3 +242,25 @@ def test_rate_limit_and_benchmark_backoff_apply_exponential_jitter(monkeypatch):
     assert rel["ws_reconnects"] == {"count": 1, "successful": 0, "rate": 0.0}
     assert rel["mid_call_timeouts"] == 1
     assert rel["provider_failures_by_status"] == {"transcription_unavailable (429)": 1}
+
+
+def test_support_reply_bounds_timeout_and_budget_reads_env(monkeypatch):
+    seen = []
+    monkeypatch.setenv("GEMINI_API_KEY", "fixture-key")
+    monkeypatch.setenv("SUPPORT_REPLAY_CHAT_PROVIDER", "gemini")
+    monkeypatch.setattr(limits, "_WINDOWS", type(limits._WINDOWS)())
+
+    def slow(*_args, **kwargs):
+        seen.append(kwargs.get("timeout"))
+        raise httpx.ReadTimeout("slow stream")
+
+    monkeypatch.setattr(providers, "model_reply", slow)
+    answer = providers.support_reply(
+        {"earlier_summary": "", "recent_conversation": [], "order_choices": []},
+        "Where is my order?",
+        {"answer": "Verified fallback text.", "outcome": "resolved"},
+        "tracking",
+    )
+    assert seen == [3.5] and answer == "Verified fallback text."
+    monkeypatch.setenv("SUPPORT_REPLAY_VOICE_CALL_BUDGET", "75")
+    assert limits.budget("SUPPORT_REPLAY_VOICE_CALL_BUDGET", 60) == 75

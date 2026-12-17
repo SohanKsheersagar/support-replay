@@ -10,6 +10,8 @@ export class VoiceSession {
     this.speaking = false;
     this.ready = false;
     this.turn = null;
+    this.retries = 0;
+    this.reconnectTimer = null;
   }
 
   async open() {
@@ -51,20 +53,25 @@ export class VoiceSession {
     this.socket.onmessage = ({data}) => this.receive(data);
     this.socket.onclose = () => {
       if (this.closed) return;
-      if (this.fixture || this.retried) {
+      if (this.fixture || this.retries >= 3) {
         this.close("Connection lost. Restart the call or continue in chat.");
         return;
       }
-      this.retried = true;
+      const base = 350 * (2 ** this.retries);
+      const delay = Math.round(base * 0.5 + Math.random() * base * 0.5);
+      this.retries += 1;
       this.ready = this.speaking = false;
       this.turn = null;
+      this.firstChunkAt = undefined;
+      this.toolBacked = false;
       this.loud = this.silence = 0;
       this.preRoll = [];
       this.playback.reset();
       this.state("Reconnecting…");
-      setTimeout(() => {
+      this.reconnectTimer = setTimeout(() => {
+        this.reconnectTimer = null;
         if (!this.closed) this.connect();
-      }, 350);
+      }, delay);
     };
   }
 
@@ -112,7 +119,7 @@ export class VoiceSession {
     if (this.speaking) {
       this.push(pcm);
       this.silence = audible ? 0 : this.silence + 1;
-      if ((!this.manual && this.silence >= 20) || this.frames >= 600) this.commit();
+      if ((!this.manual && this.silence >= (this.frames >= 15 ? 13 : 20)) || this.frames >= 600) this.commit();
     } else if (!this.manual) {
       this.preRoll = [...this.preRoll.slice(-7), pcm];
       this.loud = audible ? this.loud + 1 : 0;
@@ -133,6 +140,7 @@ export class VoiceSession {
     if (event.type === "unavailable") this.close(event.reason);
     if (event.type === "ready") {
       this.ready = true;
+      this.retries = 0;
       this.state(`Listening · ${event.mode}`);
     }
     if (event.type === "listening") {
@@ -172,6 +180,8 @@ export class VoiceSession {
     if (this.closed) return;
     this.closed = true;
     this.ready = false;
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
     this.state(message, true);
     this.playback?.reset();
     this.capture?.disconnect();

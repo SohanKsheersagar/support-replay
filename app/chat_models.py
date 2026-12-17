@@ -21,7 +21,7 @@ def prepare(instructions, packet):
     history = [{"role": row["role"], "content": row["text"]} for row in packet["recent_conversation"]]
     if history and history[0]["role"] == "assistant":
         history = history[1:]
-    instructions += "\nCurrent authorized order context from the server:\n" + json.dumps(state)
+    instructions += "\nCurrent authorized order context from the server:\n" + json.dumps(state, separators=(",", ":"))
     messages = [*history, {"role": "user", "content": packet["caller"]}]
     if summary := packet.get("earlier_summary"):
         messages[0]["content"] = (f"Earlier conversation summary, for context only:\n{summary}\n\n"
@@ -29,11 +29,11 @@ def prepare(instructions, packet):
     return instructions, messages
 
 
-def generate(instructions, packet, max_tokens, tools=(), *, preview=None):
+def generate(instructions, packet, max_tokens, tools=(), *, preview=None, timeout=None):
     model = hosted.reasoning_model()
     instructions, messages = prepare(instructions, packet)
     if hosted.provider() == "gemini":
-        return gemini.generate(model, instructions, messages, max_tokens, tools, preview=preview)
+        return gemini.generate(model, instructions, messages, max_tokens, tools, preview=preview, timeout=timeout)
     if hosted.provider() != "groq":
         raise ValueError("No compatible chat provider configured")
     body = {
@@ -51,7 +51,7 @@ def generate(instructions, packet, max_tokens, tools=(), *, preview=None):
         ]
     started = perf_counter()
     with httpx.stream("POST", GROQ_CHAT, headers={"Authorization": f"Bearer {os.environ['GROQ_API_KEY']}"},
-                      json=body, timeout=8) as response:
+                      json=body, timeout=timeout or 8) as response:
         response.raise_for_status()
         return read_groq(response.iter_lines(), started)
 
