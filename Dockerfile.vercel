@@ -1,7 +1,7 @@
 FROM python:3.12-slim
 
 WORKDIR /app
-ENV PYTHONUNBUFFERED=1 HF_HOME=/app/.cache/huggingface OMP_NUM_THREADS=2 SUPPORT_REPLAY_TTS=kokoro
+ENV PYTHONUNBUFFERED=1 HF_HOME=/app/.cache/huggingface OMP_NUM_THREADS=1 SUPPORT_REPLAY_TTS=kokoro
 RUN apt-get update && apt-get install -y --no-install-recommends espeak-ng libsndfile1 && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt requirements-voice.txt requirements-vercel.txt ./
 RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.15.0+cpu \
