@@ -36,8 +36,8 @@ Render supports WebSockets and provides HTTPS. Free web services sleep when idle
 
 1. Select the Container preset explicitly with `vercel project update --framework container --fluid-compute`. Set `PORT=3000` and deploy using `Dockerfile.vercel`. The image includes the Kokoro model and voice files and runs inference on the CPU.
 2. Connect a dedicated Neon database and supply the pooled connection string as `DATABASE_URL`. The first boot loads the synthetic fixtures. Live sessions, case events, tickets, and reviewer approvals persist in Neon. Development replay still uses a disposable SQLite database for each case.
-3. Set production secrets for the chat and transcription providers. For the Gemini and Groq profile, set `SUPPORT_REPLAY_CHAT_PROVIDER=gemini`, `SUPPORT_REPLAY_CHAT_MODEL=gemini-3.5-flash-lite`, and `SUPPORT_REPLAY_TRANSCRIPTION_PROVIDER=groq`. Use the default `SUPPORT_REPLAY_TTS=kokoro` from the container.
-4. Test a live call and the reviewer console from the public HTTPS URL. The call caps at 180 seconds or 30 turns. With Neon configured, every instance shares the deployment budgets, including 30 live call starts and 120 live reasoning requests per hour.
+3. Set `GROQ_API_KEY` as a production secret. For the reviewer profile, set `SUPPORT_REPLAY_CHAT_PROVIDER=groq`, `SUPPORT_REPLAY_CHAT_MODEL=openai/gpt-oss-20b`, and `SUPPORT_REPLAY_TRANSCRIPTION_PROVIDER=groq`. Use the default `SUPPORT_REPLAY_TTS=kokoro` from the container.
+4. Test a live call and the reviewer console from the public HTTPS URL. The call caps at 180 seconds or 30 turns. With Neon configured, every instance shares deployment budgets. The defaults are 60 live call starts and 240 live reasoning requests per hour. Set `SUPPORT_REPLAY_VOICE_CALL_BUDGET` and `SUPPORT_REPLAY_REASONING_BUDGET` to tune those limits for the account's quotas.
 
 Vercel routes the app’s WebSocket on Fluid Compute. The database runs separately from the container. [Container deployment guide](https://vercel.com/kb/guide/docker) · [Vercel WebSockets](https://vercel.com/changelog/websocket-support-is-now-generally-available)
 

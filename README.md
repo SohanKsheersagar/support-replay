@@ -2,7 +2,7 @@
 
 **Support Replay is a voice and chat agent for post-purchase ecommerce support.** This independent portfolio prototype uses fictional customers, orders, and payments. A reviewer can trace a missing delivery from the initial report to a persisted handoff and a simulated replacement dispatch.
 
-Try the [live voice and chat demo](https://support-replay.vercel.app/) or watch the [90-second browser walkthrough](docs/walkthrough.mp4). The demo uses Gemini for conversation, Groq for speech recognition, and Kokoro for playback. See [the verification record](docs/VERIFICATION.md) for the fixture and live-provider results.
+Try the [live voice and chat demo](https://support-replay.vercel.app/) or watch the [90-second browser walkthrough](docs/walkthrough.mp4). The demo uses Groq for conversation and speech recognition, and Kokoro for playback. See [the verification record](docs/VERIFICATION.md) for the fixture and live-provider results.
 
 ## How the feedback loop works
 
